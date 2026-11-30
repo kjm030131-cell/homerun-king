@@ -44,6 +44,8 @@ namespace HomerunKing.View
             transform.SetPositionAndRotation(p, Quaternion.Euler(0, yaw, 0));
             if (anim != null && anim.isActiveAndEnabled) anim.SetFloat(H_SPEED, 0);
         }
+        // 제자리 유지 (투구처럼 클립이 몸을 움직이는 동작 중): 위치는 그대로, 속도 0
+        public void Stay(float? faceYaw, float dt) { if (!placed) return; Drive(disp, faceYaw, dt, false); }
         public void SnapTo(Transform other) { Snap(other.position, other.eulerAngles.y); }
 
         // 매 프레임: 목표 위치(이미 보간된 시뮬 위치), 서 있을 때 볼 방향(null = 진행 방향 유지)
@@ -55,15 +57,16 @@ namespace HomerunKing.View
             var d = target - disp; d.y = 0;
             float dist = d.magnitude;
             if (dist > snapDistance) { Snap(new Vector3(target.x, target.y, target.z), faceYaw ?? yaw); return; }
-            float maxStep = catchUpSpeed * dt;
+            // 가속 제한: 멈춰 있다가 갑자기 10m/s 로 미끄러지지 않게, 지금 속도에서 18m/s² 로만 빨라짐 (다리 애니메이션이 같이 따라감)
+            float maxStep = Mathf.Min(catchUpSpeed, Mathf.Max(vel.magnitude, 2.5f) + 18f * dt) * dt;
             if (dist <= maxStep) disp = target;
             else { disp += d / dist * maxStep; disp.y = target.y; }
             // 속도: 화면 위치 변화로 (시뮬 플래그 대신 실제 움직임 → 애니메이션과 발이 맞음). 0.1초 감쇠로 떨림 제거
             var v = (disp - prevDisp) / dt; v.y = 0;
-            float k = 1 - Mathf.Exp(-dt / 0.1f);
+            float k = 1 - Mathf.Exp(-dt / 0.05f); // 0.1 → 0.05: 출발할 때 다리가 늦게 움직여 미끄러지던 것
             vel = Vector3.Lerp(vel, v, k);
             float sp = vel.magnitude;
-            speedS = Mathf.Lerp(speedS, sp, 1 - Mathf.Exp(-dt / 0.08f));
+            speedS = Mathf.Lerp(speedS, sp, 1 - Mathf.Exp(-dt / 0.05f));
             if (speedS < 0.05f) speedS = 0;
 
             // 회전: 0.9m/s 넘게 움직이면 진행 방향, 아니면 지정 방향
@@ -79,7 +82,7 @@ namespace HomerunKing.View
 
             if (anim == null || !anim.isActiveAndEnabled || anim.runtimeAnimatorController == null) return;
             float animSpeed = allowRun ? speedS : 0;
-            anim.SetFloat(H_SPEED, animSpeed, 0.06f, dt);
+            anim.SetFloat(H_SPEED, animSpeed, 0.04f, dt);
             anim.SetFloat(H_MUL, animSpeed > SprintClipSpeed ? Mathf.Min(1.35f, animSpeed / SprintClipSpeed) : 1f);
             // 동작(다이빙·송구·슬라이딩…) 끝나면 이동 상태로 복귀
             if (inAction && Time.time >= actionUntil) { inAction = false; lockYaw = null; Cross(moveState, 0.22f); }

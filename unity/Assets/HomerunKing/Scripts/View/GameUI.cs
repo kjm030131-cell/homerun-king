@@ -923,12 +923,14 @@ namespace HomerunKing.View
             if (G == null || G.phase == "lobby") return;
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && G.phase != "over") SetPause(!paused);
             if (paused) return;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             TrackSeq();
             UpdatePci(); UpdateBug(); UpdateMatchup(); UpdateRole(); UpdateCoach(); UpdateCue(); UpdatePtype(); UpdateChal();
             UpdateSwa(); UpdateHit(); UpdatePitchBar(); UpdateGauge(); UpdateMinimap(); UpdateAbs(); UpdateBunt(); UpdateHint(); UpdateCast();
             UpdateWalkup(); UpdateInnCard(); UpdateAbsRev(); UpdateBanner(); UpdateFb(); UpdateToast();
             if (G.phase == "over" && !ovR.gameObject.activeSelf) ShowOver();
             bool hud = G.phase != "over"; On(bug, hud); On(mu, hud); On(roleBg, hud);
+            Perf.Add("hud", sw.Elapsed.TotalMilliseconds);
         }
     }
 }

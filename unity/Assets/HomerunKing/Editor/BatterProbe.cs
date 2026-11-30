@@ -86,6 +86,31 @@ namespace HomerunKing.EditorTools
             Debug.Log("[Probe] 완료 — Captures/probe_R·probe_L.jpg (포수 뒤 · 투수 쪽 · 위 · 옆)");
         }
 
+        // 달리기 클립: 원본 vs 다듬은 것 — 프레임 사이 뼈 회전 최대 튐(도) + 다듬은 클립 8장 옆모습
+        [MenuItem("HomerunKing/Test/달리기 클립 비교")]
+        public static void RunCompare()
+        {
+            var orig = Clip("Fast_Run"); var sm = AssetDatabase.LoadAssetAtPath<AnimationClip>($"{Gen}/Fast_Run_Smooth.anim");
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{Gen}/Player.prefab"); var b = (GameObject)Object.Instantiate(prefab); var an = b.GetComponent<Animator>();
+            HumanBodyBones[] bones = { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.Spine };
+            string Jump(AnimationClip c)
+            {
+                if (c == null) return "없음"; int n = 120; var prev = new Quaternion[bones.Length]; float worst = 0; string wb = ""; float hipY0 = 0, hipY1 = 0;
+                AnimationMode.StartAnimationMode();
+                for (int i = 0; i <= n; i++)
+                {
+                    AnimationMode.BeginSampling(); AnimationMode.SampleAnimationClip(b, c, c.length * i / n); AnimationMode.EndSampling();
+                    for (int k = 0; k < bones.Length; k++) { var q = an.GetBoneTransform(bones[k]).localRotation; if (i > 0) { float d = Quaternion.Angle(prev[k], q); if (d > worst) { worst = d; wb = bones[k] + $"@{c.length * i / n:0.00}s"; } } prev[k] = q; }
+                    float hy = an.GetBoneTransform(HumanBodyBones.Hips).position.y; if (i == 0) hipY0 = hipY1 = hy; hipY0 = Mathf.Min(hipY0, hy); hipY1 = Mathf.Max(hipY1, hy);
+                }
+                AnimationMode.StopAnimationMode();
+                return $"길이 {c.length:0.00}s · 1/120 간격 최대 뼈 회전 튐 {worst:0.0}° ({wb}) · 엉덩이 높이 {hipY0:0.00}~{hipY1:0.00}";
+            }
+            Debug.Log($"[Run] 원본: {Jump(orig)}\n[Run] 다듬음: {Jump(sm)}");
+            Object.DestroyImmediate(b);
+            if (sm != null) for (int i = 0; i < 2; i++) Sheet(i == 0 ? "run_orig" : "run_smooth", i == 0 ? orig : sm, (i == 0 ? orig : sm).length * 0.37f, 90, 1, Vector3.zero);
+        }
+
         [MenuItem("HomerunKing/Test/타자 스윙 진단")]
         public static void Swing()
         {

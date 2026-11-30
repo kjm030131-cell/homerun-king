@@ -30,6 +30,11 @@ namespace HomerunKing.EditorTools
             Debug.Log("[Shots] batter4: 회전90/거울1 · 90/-1 · -90/1 · -90/-1");
         }
 
+        [MenuItem("HomerunKing/Test/모션 점검 켜기 (CPU 대 CPU + 끊김 로그)")]
+        public static void AutoOn() { PlayerPrefs.SetInt("hk_autoplay", 1); PlayerPrefs.Save(); Debug.Log("[Motion] 다음 ▶ 부터 CPU 대 CPU 자동 경기 + 20초마다 끊김 로그"); }
+        [MenuItem("HomerunKing/Test/모션 점검 끄기")]
+        public static void AutoOff() { PlayerPrefs.SetInt("hk_autoplay", 0); PlayerPrefs.Save(); Debug.Log("[Motion] 자동 경기 끔"); }
+
         [MenuItem("HomerunKing/Test/구장 여러 각도 캡처")]
         public static void Run()
         {

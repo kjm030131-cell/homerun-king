@@ -77,6 +77,8 @@ namespace HomerunKing.View
             G.addPlayer(ME, "나");
             G.applySettings(new Msg { innings = MatchSetup.innings, mode = MatchSetup.practice ? "practice" : MatchSetup.mode, clubs = new[] { MatchSetup.myClub, MatchSetup.cpuClub }, pitRot = "inning", tod = "night" });
             G.players[ME].team = "away"; G.players[ME].autoD = true; // 수비는 CPU 보조
+            bool auto = PlayerPrefs.GetInt("hk_autoplay", 0) == 1; // 점검용: CPU 대 CPU (HomerunKing/Test/모션 점검)
+            if (auto) { G.players[ME].team = "spec"; gameObject.AddComponent<MotionProbe>().D = this; }
             G.start();
             for (int i = 0; i < 9; i++) fv.Add(Spawn($"F{i}"));
             for (int i = 0; i < 5; i++) { var r = Spawn($"R{i}"); r.gameObject.SetActive(false); runnerPool.Push(r); }
@@ -106,6 +108,7 @@ namespace HomerunKing.View
             if (G == null) return;
             if (Time.timeScale == 0) return; // Esc 일시정지 (GameUI)
             float fdt = Mathf.Min(Time.deltaTime, 0.1f);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             HandleInput();
             acc += fdt; int n = 0;
             while (acc >= STEP && n < 10)
@@ -116,7 +119,9 @@ namespace HomerunKing.View
                 foreach (var e in G.takeEvents()) OnEvent(e);
             }
             if (acc >= STEP) acc = 0; // 너무 밀리면(로딩 멈춤 등) 버림
+            Perf.Add("sim", sw.Elapsed.TotalMilliseconds); sw.Restart();
             SyncView((float)(acc / STEP), fdt);
+            Perf.Add("view", sw.Elapsed.TotalMilliseconds);
             excite = Mathf.Max(0, excite - fdt * 0.12f);
             Shader.SetGlobalFloat("_CrowdExcite", excite);
         }
@@ -253,10 +258,13 @@ namespace HomerunKing.View
                         else { pendingPitchAnim = false; M(r).Action("Pitch", pitchLen + startIn, 0.1f, -startIn); }
                     }
                     if (pendingPitchAnim && Time.time >= pitchStartAt) { pendingPitchAnim = false; mo.Action("Pitch", pitchLen, 0.1f); }
-                    mo.Drive(target, 180f, dt, false);
+                    // 투구 동작 중엔 마운드에 그대로 (예전엔 시뮬 위치를 10.5m/s 로 쫓아가며 다리 안 움직이고 미끄러짐). 동작 끝나면 뛰어서 따라감
+                    if (mo.InAction || pendingPitchAnim) mo.Stay(180f, dt); else mo.Drive(target, 180f, dt);
                     continue;
                 }
-                if (f.pos == "C" && G.phase != "live") { mo.Hold("Catcher"); mo.Drive(target, 0f, dt, false); continue; }
+                // 포수: 자리에 있을 땐 앉은 자세, 자리로 돌아가는 중(0.4m 넘게 떨어짐)이면 일어나서 걸어감 — 앉은 채 미끄러지던 것
+                bool cHome = (new Vector3(target.x, 0, target.z) - new Vector3(r.transform.position.x, 0, r.transform.position.z)).sqrMagnitude < 0.16f;
+                if (f.pos == "C" && G.phase != "live" && cHome) { mo.Hold("Catcher"); mo.Drive(target, 0f, dt, false); continue; }
                 if (f.pos == "C" && mo.State == "Catcher") mo.Release();
                 mo.Drive(target, YawOf(ry), dt);
             }

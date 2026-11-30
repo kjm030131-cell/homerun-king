@@ -19,6 +19,42 @@ namespace HomerunKing.EditorTools
         // 애니메이터: 이동은 Speed(m/s) 블렌드트리 상태 하나(서기 → 조깅 → 질주, 같은 클립을 속도만 달리해 섞음 → 재시작 끊김 없음)
         //  서 있을 때 자세만 다른 세 종류: MoveReady(야수 준비) · MoveLead(주자 리드) · MovePIdle(투수 대기)
         //  나머지(투구·스윙·송구·다이빙…)는 상태 이름으로 크로스페이드
+        // 반복 클립 다듬기 (웹 client/anim/loader.js smoothTrack 과 같은 처리): 원본 Fast_Run 은 키가 고르지 않아(왼팔 47°→1°→30°)
+        //  한 걸음마다 팔·다리가 '툭' 튀었음 → 근육 곡선마다 [1,2,1] 원형 평균 passes 번 + 이음매를 첫 키와 맞춤. 루트 XZ 는 제자리로 고정
+        static AnimationClip SmoothLoop(AnimationClip src, string name, int passes)
+        {
+            if (src == null) return null;
+            var path = $"{Gen}/{name}.anim"; AssetDatabase.DeleteAsset(path);
+            var dst = new AnimationClip { name = name, frameRate = 60 };
+            int smoothed = 0;
+            foreach (var b in AnimationUtility.GetCurveBindings(src))
+            {
+                var c = AnimationUtility.GetEditorCurve(src, b); if (c == null || c.length < 4) { if (c != null) AnimationUtility.SetEditorCurve(dst, b, c); continue; }
+                bool rootXZ = b.propertyName == "RootT.x" || b.propertyName == "RootT.z" || b.propertyName.StartsWith("MotionT") || b.propertyName.StartsWith("MotionQ");
+                var k = c.keys; int n = k.Length;
+                if (rootXZ) { float v0 = k[0].value; c = AnimationCurve.Constant(k[0].time, k[n - 1].time, v0); AnimationUtility.SetEditorCurve(dst, b, c); continue; }
+                bool rootQ = b.propertyName.StartsWith("RootQ");
+                if (!rootQ)
+                {
+                    // 60fps 로 다시 뽑고(원본 곡선 그대로 따라감) 원형 평균
+                    float t0 = k[0].time, t1 = k[n - 1].time; int m = Mathf.Max(4, Mathf.RoundToInt((t1 - t0) * 60)); var v = new float[m];
+                    for (int i = 0; i < m; i++) v[i] = c.Evaluate(t0 + (t1 - t0) * i / m); // 마지막(=첫) 키는 빼고 한 바퀴
+                    for (int p2 = 0; p2 < passes * 2; p2++) { var w = new float[m]; for (int i = 0; i < m; i++) w[i] = (v[(i - 1 + m) % m] + 2 * v[i] + v[(i + 1) % m]) / 4; v = w; } // 60fps 라 30fps 의 2배 횟수
+                    var nk = new Keyframe[m + 1]; for (int i = 0; i <= m; i++) nk[i] = new Keyframe(t0 + (t1 - t0) * i / m, v[i % m]);
+                    c = new AnimationCurve(nk); for (int i = 0; i <= m; i++) AnimationUtility.SetKeyLeftTangentMode(c, i, AnimationUtility.TangentMode.ClampedAuto);
+                    for (int i = 0; i <= m; i++) AnimationUtility.SetKeyRightTangentMode(c, i, AnimationUtility.TangentMode.ClampedAuto);
+                    smoothed++;
+                }
+                AnimationUtility.SetEditorCurve(dst, b, c);
+            }
+            var st = AnimationUtility.GetAnimationClipSettings(src);
+            st.loopTime = true; st.loopBlend = true; st.loopBlendOrientation = true; st.loopBlendPositionY = true; st.loopBlendPositionXZ = true; st.keepOriginalOrientation = true; st.keepOriginalPositionY = true; st.keepOriginalPositionXZ = true;
+            AnimationUtility.SetAnimationClipSettings(dst, st);
+            AssetDatabase.CreateAsset(dst, path);
+            Debug.Log($"[Game] {src.name} → {name}: 곡선 {smoothed}개 다듬음 (원형 평균 {passes}번)");
+            return dst;
+        }
+
         static AnimatorController BuildController(float runClipSpeed)
         {
             var path = $"{Gen}/All.controller"; AssetDatabase.DeleteAsset(path);
@@ -26,7 +62,7 @@ namespace HomerunKing.EditorTools
             ac.AddParameter(PlayerMotor.P_SPEED, AnimatorControllerParameterType.Float);
             ac.AddParameter(new AnimatorControllerParameter { name = PlayerMotor.P_MUL, type = AnimatorControllerParameterType.Float, defaultFloat = 1f });
             var sm = ac.layers[0].stateMachine;
-            var run = Clip("Fast_Run");
+            var run = SmoothLoop(Clip("Fast_Run"), "Fast_Run_Smooth", 2) ?? Clip("Fast_Run");
             AnimatorState first = null;
             foreach (var (st, idle) in new[] { ("MoveReady", "Goalkeeper_Idle"), ("MoveLead", "Baseball_Idle_2"), ("MovePIdle", "Breathing_Idle") })
             {
@@ -35,10 +71,11 @@ namespace HomerunKing.EditorTools
                 var ic = Clip(idle); if (ic != null) bt.AddChild(ic, 0f);
                 if (run != null)
                 {
-                    bt.AddChild(run, runClipSpeed * 0.45f); // 조깅 = 질주 클립 0.45배속
+                    // 조깅 = 질주 클립 0.78배속 (예전 0.45배속은 '슬로모션 질주'처럼 보였음 — 사람은 느리게 뛰어도 발 박자는 크게 안 느려짐)
+                    bt.AddChild(run, runClipSpeed * 0.5f);
                     bt.AddChild(run, runClipSpeed);         // 질주 = 1배속 (발 속도 = 실제 이동 속도)
                     var ch = bt.children;
-                    if (ch.Length >= 3) { ch[ch.Length - 2].timeScale = 0.45f; ch[ch.Length - 1].timeScale = 1f; }
+                    if (ch.Length >= 3) { ch[ch.Length - 2].timeScale = 0.78f; ch[ch.Length - 1].timeScale = 1f; }
                     bt.children = ch;
                 }
                 state.speedParameterActive = true; state.speedParameter = PlayerMotor.P_MUL;
