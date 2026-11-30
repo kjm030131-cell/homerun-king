@@ -1,4 +1,4 @@
-// StadiumBuilder.cs — 잠실 구장을 웹 에셋으로 절차 생성: 구운 바닥 텍스처, 관중석, 펜스·광고판, 조명탑, 야간 하늘, 포스트프로세싱
+// StadiumBuilder.cs — 잠실 구장: 구조물은 BallparkBuilder(웹 구장 1:1 이식), 여기선 하늘·조명·안개·포스트프로세싱
 using System.Collections.Generic;
 using HomerunKing.Sim;
 using UnityEditor;
@@ -118,42 +118,8 @@ namespace HomerunKing.EditorTools
 
         public static void Build(Transform root, bool night = true)
         {
-            // ── 바닥: 전체 + 내야 고해상도 겹침 ──
-            var full = Mat("FieldFull", Tex($"{Art}/Stadium/field_full.jpg", false, 4096), Vector2.one, 0.02f);
-            var inf = Mat("FieldInfield", Tex($"{Art}/Stadium/field_infield.jpg", false, 4096), Vector2.one, 0.02f);
-            Quad("Ground", root, Rect.MinMaxRect(-130, -25, 130, 235), 0, full).GetComponent<MeshRenderer>().receiveShadows = true;
-            Quad("Infield", root, Rect.MinMaxRect(-32, -8, 32, 56), 0.003f, inf);
-
-            // ── 펜스·파울 벽 ──
-            var pad = Mat("WallPad", Tex($"{Art}/Stadium/wall_pad.jpg", true), Vector2.one, 0.15f, new Color(0.75f, 0.8f, 0.78f));
-            MeshObj("OutfieldWall", root, SaveMesh(Wall(-FOUL - 0.004f, FOUL + 0.004f, a => (float)S.fenceR(a), WALLH, 7.8f), "WallMesh"), pad);
-            var conc = Mat("Concrete", Tex($"{Art}/Stadium/concrete.jpg", true), new Vector2(1, 1), 0.1f, new Color(0.55f, 0.58f, 0.62f));
-            MeshObj("FoulWallR", root, SaveMesh(Wall(FOUL, Mathf.PI * 0.999f, StandR, (float)S.WALL_FOUL, 4f), "FoulWallR"), pad);
-            MeshObj("FoulWallL", root, SaveMesh(Wall(-Mathf.PI * 0.999f, -FOUL, StandR, (float)S.WALL_FOUL, 4f), "FoulWallL"), pad);
-            // 광고판: 외야 펜스 위 LED 띠 (웹 광고 22장 중 11장 고정판)
-            for (int i = 0; i < 11; i++)
-            {
-                float a0 = Mathf.Lerp(-FOUL, FOUL, i / 11f) + 0.004f, a1 = Mathf.Lerp(-FOUL, FOUL, (i + 1) / 11f) - 0.004f;
-                var adTex = Tex($"{Art}/Ads/ad{i + 1:00}.jpg", false, 1024);
-                var adM = Mat($"Ad{i + 1:00}", adTex, Vector2.one, 0.3f, Color.white, adTex, night ? new Color(0.9f, 0.9f, 0.9f) : new Color(0.25f, 0.25f, 0.25f));
-                var mesh = Wall(a0, a1, a => (float)S.fenceR(a) + 0.05f, 1.1f, 1f, WALLH);
-                var uvs = new List<Vector2>(); mesh.GetUVs(0, uvs); float umax = uvs[uvs.Count - 1].x; for (int k = 0; k < uvs.Count; k++) uvs[k] = new Vector2(uvs[k].x / umax, uvs[k].y); mesh.SetUVs(0, uvs);
-                MeshObj($"Ad{i + 1:00}", root, SaveMesh(mesh, $"AdMesh{i + 1:00}"), adM, false);
-            }
-
-            // ── 관중석: 외야(낮고 얕게) / 내야(높고 깊게) — 홈·원정 응원석 색이 다른 텍스처 ──
-            var cHome = Mat("CrowdHome", Tex($"{Art}/Stadium/crowd_home.jpg", true), Vector2.one, 0.05f, new Color(0.8f, 0.8f, 0.8f));
-            var cAway = Mat("CrowdAway", Tex($"{Art}/Stadium/crowd_away.jpg", true), Vector2.one, 0.05f, new Color(0.8f, 0.8f, 0.8f));
-            var cGen = Mat("CrowdGeneral", Tex($"{Art}/Stadium/crowd_general.jpg", true), Vector2.one, 0.05f, new Color(0.75f, 0.75f, 0.75f));
-            float d = Mathf.Deg2Rad;
-            MeshObj("StandsOutfield", root, SaveMesh(Stands(-FOUL - 4 * d, FOUL + 4 * d, 14, 26, 9), "StandsOF"), cGen);
-            MeshObj("StandsHome1B", root, SaveMesh(Stands(FOUL - 1 * d, 174 * d, 22, 34, 9), "Stands1B"), cHome);   // 1루 쪽 = 홈 응원석
-            MeshObj("StandsAway3B", root, SaveMesh(Stands(-174 * d, -FOUL + 1 * d, 22, 34, 9), "Stands3B"), cAway);
-            MeshObj("StandsBack", root, SaveMesh(Stands(172 * d, 188 * d, 22, 34, 9), "StandsBack"), cGen);
-            // 지붕 그림자 대신 관중석 위 차양 띠 (내야)
-            var roof = Mat("Roof", null, Vector2.one, 0.2f, new Color(0.12f, 0.13f, 0.15f));
-            foreach (var (n, a0, a1) in new[] { ("Roof1B", FOUL + 6 * d, 168 * d), ("Roof3B", -168 * d, -FOUL - 6 * d) })
-                MeshObj(n, root, SaveMesh(Wall((float)a0, (float)a1, a => StandR(a) + 38f, 3f, 10f, 30f), n + "M"), roof);
+            // ── 구조물 전체: 웹 구장(client/stadium/*) 1:1 이식판 — 그라운드·펜스·관중석 3층·지붕·전광판·조명탑·관중·주변 도시 ──
+            BallparkBuilder.Build(root, night);
 
             // ── 하늘 · 조명 ──
             var skyTex = Tex($"{Art}/Stadium/{(night ? "sky_night" : "sky_day")}.jpg", false, 4096);
@@ -167,7 +133,7 @@ namespace HomerunKing.EditorTools
             if (night)
             {
                 RenderSettings.ambientSkyColor = new Color(0.32f, 0.36f, 0.45f); RenderSettings.ambientEquatorColor = new Color(0.26f, 0.27f, 0.28f); RenderSettings.ambientGroundColor = new Color(0.12f, 0.14f, 0.1f);
-                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = new Color(0.06f, 0.07f, 0.1f); RenderSettings.fogStartDistance = 260; RenderSettings.fogEndDistance = 1400;
+                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = new Color(0.08f, 0.11f, 0.21f); RenderSettings.fogStartDistance = 380; RenderSettings.fogEndDistance = 2800; // 주변 도시까지 보이게(웹 Fog 450~3000)
             }
             else
             {
@@ -182,22 +148,6 @@ namespace HomerunKing.EditorTools
             var fill = new GameObject("FillLight").AddComponent<Light>(); fill.transform.SetParent(root);
             fill.type = LightType.Directional; fill.shadows = LightShadows.None; fill.intensity = night ? 0.45f : 0.3f; fill.color = new Color(0.85f, 0.9f, 1f);
             fill.transform.rotation = Quaternion.Euler(55, 25, 0);
-            // 조명탑 6개: 기둥 + 빛나는 패널 (블룸으로 번짐)
-            var poleM = Mat("LightPole", null, Vector2.one, 0.4f, new Color(0.2f, 0.21f, 0.23f));
-            var panelM = Mat("LightPanel", null, Vector2.one, 0.5f, Color.white, null, night ? new Color(9f, 9f, 8.5f) : new Color(0.5f, 0.5f, 0.5f));
-            foreach (float deg in new[] { -128f, -72f, -24f, 24f, 72f, 128f })
-            {
-                float a = deg * d; float r = StandR(a) + (Mathf.Abs(a) <= FOUL ? 30f : 40f);
-                var basePos = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * r;
-                var tower = new GameObject($"LightTower{deg}").transform; tower.SetParent(root); tower.position = basePos;
-                tower.rotation = Quaternion.LookRotation(new Vector3(-basePos.x, 0, 30 - basePos.z));
-                var pole = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.DestroyImmediate(pole.GetComponent<Collider>());
-                pole.transform.SetParent(tower, false); pole.transform.localPosition = new Vector3(0, 24, 0); pole.transform.localScale = new Vector3(1.2f, 48, 1.2f); pole.GetComponent<Renderer>().sharedMaterial = poleM;
-                var panel = GameObject.CreatePrimitive(PrimitiveType.Cube); Object.DestroyImmediate(panel.GetComponent<Collider>());
-                panel.transform.SetParent(tower, false); panel.transform.localPosition = new Vector3(0, 50, 0.6f); panel.transform.localScale = new Vector3(12, 6, 0.4f); panel.transform.localRotation = Quaternion.Euler(-20, 0, 0);
-                panel.GetComponent<Renderer>().sharedMaterial = panelM; panel.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            }
-
             // ── 포스트프로세싱: ACES 톤매핑 · 블룸 · 색 보정 · 비네팅 ──
             var volGo = new GameObject("PostProcess"); volGo.transform.SetParent(root);
             var vol = volGo.AddComponent<Volume>(); vol.isGlobal = true;

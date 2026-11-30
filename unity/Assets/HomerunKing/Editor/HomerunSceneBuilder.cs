@@ -17,6 +17,11 @@ namespace HomerunKing.EditorTools
         const string Anim = Root + "/Animations";
         const string Gen = Root + "/Generated";
 
+        // (원본 FBX, 클립 이름, 시작초, 끝초) — 야수 송구는 투구 동작의 스트라이드~팔로스루 (웹 clips.json "throw")
+        public static readonly (string src, string clip, float t0, float t1)[] Extra = {
+            ("Baseball_Pitching", "Throw", 1.45f, 2.75f),
+            ("Baseball_Catcher", "CatcherThrow", 4.3f, 6.6f),
+        };
         static readonly string[] Loops = { "Baseball_Idle", "Baseball_Idle_1", "Baseball_Idle_2", "Breathing_Idle", "Baseball_Catcher", "Baseball_Umpire", "Goalkeeper_Idle", "Fast_Run", "Baseball_Milling_Idle" };
 
         [MenuItem("HomerunKing/1. Import Animations (Humanoid)")]
@@ -31,15 +36,28 @@ namespace HomerunKing.EditorTools
                 bool dirty = false;
                 if (imp.animationType != ModelImporterAnimationType.Human) { imp.animationType = ModelImporterAnimationType.Human; imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel; dirty = true; }
                 var name = System.IO.Path.GetFileNameWithoutExtension(path);
-                var clips = imp.clipAnimations.Length > 0 ? imp.clipAnimations : imp.defaultClipAnimations;
-                foreach (var c in clips)
+                var defs = imp.defaultClipAnimations;
+                if (defs.Length == 0) continue;
+                var main = defs[0];
+                main.name = name;
+                main.loopTime = Loops.Contains(name);
+                main.lockRootRotation = true; main.lockRootHeightY = true; main.lockRootPositionXZ = true; // 제자리 동작(루트 이동은 게임 코드가)
+                main.keepOriginalOrientation = true; main.keepOriginalPositionY = true; main.keepOriginalPositionXZ = true;
+                var clips = new System.Collections.Generic.List<ModelImporterClipAnimation> { main };
+                // 한 FBX 에서 구간을 잘라 쓰는 추가 클립 (웹 clips.json 의 trim 과 같은 구간)
+                foreach (var (src, clipName, t0, t1) in Extra)
                 {
-                    c.name = name;
-                    c.loopTime = Loops.Contains(name);
-                    c.lockRootRotation = true; c.lockRootHeightY = true; c.lockRootPositionXZ = true; // 제자리 동작(루트 이동은 게임 코드가)
-                    c.keepOriginalOrientation = true; c.keepOriginalPositionY = true; c.keepOriginalPositionXZ = true;
+                    if (src != name) continue;
+                    var loaded = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
+                    float fps = loaded != null && loaded.frameRate > 0 ? loaded.frameRate : 30f;
+                    clips.Add(new ModelImporterClipAnimation {
+                        name = clipName, takeName = main.takeName,
+                        firstFrame = Mathf.Max(main.firstFrame, t0 * fps), lastFrame = Mathf.Min(main.lastFrame, t1 * fps),
+                        loopTime = false, lockRootRotation = true, lockRootHeightY = true, lockRootPositionXZ = true,
+                        keepOriginalOrientation = true, keepOriginalPositionY = true, keepOriginalPositionXZ = true,
+                    });
                 }
-                imp.clipAnimations = clips; dirty = true;
+                imp.clipAnimations = clips.ToArray(); dirty = true;
                 if (dirty) imp.SaveAndReimport();
             }
             Debug.Log("[HomerunKing] 애니메이션 Humanoid 가져오기 완료");
@@ -64,7 +82,7 @@ namespace HomerunKing.EditorTools
         static AnimationClip Clip(string fbx)
         {
             var p = $"{Anim}/{fbx}.fbx";
-            return AssetDatabase.LoadAllAssetsAtPath(p).OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
+            return AssetDatabase.LoadAllAssetsAtPath(p).OfType<AnimationClip>().Where(c => !c.name.StartsWith("__preview__")).OrderByDescending(c => c.name == fbx).FirstOrDefault();
         }
 
         static AnimatorController Controller(string name, string idle, string actionTrigger = null, string action = null)
@@ -125,11 +143,7 @@ namespace HomerunKing.EditorTools
             var field = new GameObject("Stadium").transform;
             StadiumBuilder.Build(field, night: true);
             var white = Mat("Chalk", Color.white, 0.1f);
-            Prim(PrimitiveType.Cylinder, "Mound", field, Field.Mound + Vector3.up * (Field.MoundHeight / 2 - 0.02f), new Vector3(Field.MoundRadius * 2, Field.MoundHeight / 2, Field.MoundRadius * 2), StadiumBuilder.Mat("MoundTop", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/HomerunKing/Art/Stadium/mound.jpg"), new Vector2(2, 2), 0.02f, new Color(0.85f, 0.78f, 0.74f)));
-            Prim(PrimitiveType.Cube, "Rubber", field, Field.Mound + Vector3.up * (Field.MoundHeight + 0.01f), new Vector3(0.61f, 0.02f, 0.15f), white);
-            Prim(PrimitiveType.Cube, "HomePlate", field, new Vector3(0, 0.012f, 0.2f), new Vector3(0.43f, 0.01f, 0.43f), white);
-            foreach (var (n, p) in new[] { ("1B", Field.First), ("2B", Field.Second), ("3B", Field.Third) })
-                Prim(PrimitiveType.Cube, n, field, p + Vector3.up * 0.04f, new Vector3(0.38f, 0.08f, 0.38f), white, 45);
+            // 마운드·베이스·홈플레이트는 BallparkBuilder 가 만듦(웹과 같은 단면)
 
             // 선수
             var cPitch = Controller("Pitcher", "Breathing_Idle", "Pitch", "Baseball_Pitching_1");
