@@ -158,6 +158,10 @@ namespace HomerunKing.EditorTools
             Prim(PrimitiveType.Cube, "ZL", zone, new Vector3(z.xMin, zc, 0), new Vector3(0.006f, zh, 0.006f), zoneMat);
             Prim(PrimitiveType.Cube, "ZR", zone, new Vector3(z.xMax, zc, 0), new Vector3(0.006f, zh, 0.006f), zoneMat);
 
+            // 효과음: Art/SFX 의 합성 WAV (tools/unity/make_sfx.py)
+            var sfx = new GameObject("Sfx").AddComponent<View.Sfx>();
+            sfx.clips = AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/HomerunKing/Art/SFX" }).Select(g => AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(g))).ToArray();
+
             // 카메라: 포수 뒤 타격 시점
             var camGo = new GameObject("Main Camera"); camGo.tag = "MainCamera";
             var cam = camGo.AddComponent<Camera>(); camGo.AddComponent<AudioListener>();
@@ -169,8 +173,8 @@ namespace HomerunKing.EditorTools
             foreach (var t in catcher.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = HiddenLayer;
             foreach (var t in umpire.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = HiddenLayer;
             cam.cullingMask = ~(1 << HiddenLayer);
-            camGo.transform.position = new Vector3(0, 1.35f, -2.6f); camGo.transform.LookAt(new Vector3(0, 1.05f, 14f));
-            cam.fieldOfView = 44;
+            camGo.transform.position = new Vector3(0.25f, 1.5f, -3.6f); camGo.transform.LookAt(new Vector3(0, 1.0f, 16f));
+            cam.fieldOfView = 40;
 
             var ctl = new GameObject("AtBat").AddComponent<AtBatController>();
             ctl.pitcher = pitcher; ctl.batter = batter; ctl.catcher = catcher; ctl.umpire = umpire;

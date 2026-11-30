@@ -2,12 +2,16 @@
 
 웹판(three.js + Cloudflare Workers)을 **Unity 6 (URP)** 로 그대로 옮기는 프로젝트. 목표는 웹판의 규칙·물리·AI를 1:1로 유지하면서, 엔진의 렌더링·애니메이션 파이프라인으로 **트리플A 야구 게임 수준의 화질과 손맛**까지 끌어올리는 것.
 
-![타격 화면](docs/unity-batting.jpg)
+![1대1 경기](docs/unity-game.jpg)
+
+![메뉴](docs/unity-menu.jpg)
 
 ## 실행
 
 1. Unity Hub → **Add** → 이 `unity/` 폴더 (Unity 6000.x)
-2. 메뉴 **HomerunKing → 2. Build Batting Scene**
+2. `python3 tools/unity/bake_field.py` · `python3 tools/unity/make_sfx.py` (바닥 텍스처 굽기 · 효과음 합성)
+3. 메뉴 **HomerunKing → Art → 설치** → **Art → 1. 선수 프리팹** → **3. 메뉴 + 1대1 경기 씬 만들기** → Menu 씬에서 ▶
+4. (예전 타격 연습 프로토타입: **2. Build Batting Scene**)
    - 저장소의 `assets-src/mixamo/*.fbx`(웹판과 공유)를 자동 복사 → Humanoid 리타깃 → 애니메이터·구장·선수 배치까지 코드로 생성
 3. ▶ Play — 마우스로 PCI 이동, 좌클릭/Space 정타, 우클릭 강타
 
@@ -45,6 +49,8 @@ Unity는 왼손 좌표계 → `unity.x = -web.x`. 홈 원점, +Z 중견수, +X 1
 ## 로드맵
 
 - [x] 타격 연습 루프 (투구 → 스윙 → 타구 물리 → 판정)
+- [x] 메인 메뉴 · 1대1 경기(이식 Sim 구동, 공격 = 타격 · 수비 = 투구) · 중계 HUD · 합성 효과음
+- [x] 웹 에셋: 유니폼 선수(휴머노이드)·팀 색, 잠실 야간 구장, 애니메이션 타이밍 자동 측정(투구 릴리스·스윙 임팩트)
 - [x] `shared/sim.js` 전면 이식: 경기 규칙, 주루, 수비 AI, 송구, CPU 투타 (웹과 결정적 일치 검증)
 - [ ] 트리플A 비주얼: 구장 스탠드·조명탑, 포스트프로세싱, 유니폼 캐릭터, 중계 카메라
 - [ ] 애니메이션: 블렌드 트리·IK(배트·글러브), 루트모션 주루

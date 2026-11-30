@@ -108,7 +108,7 @@ namespace HomerunKing.EditorTools
             }
             else
             {
-                float w = kind == "helmet" ? 0.235f : 0.205f; // 머리 폭 × 웹 FIT width
+                float w = kind == "helmet" ? 0.222f : 0.2f; // 머리 폭 × 웹 FIT width
                 float k = w / Mathf.Max(0.01f, b.size.x);
                 var bottom = new Vector3(b.center.x, b.min.y, b.center.z);
                 raw.transform.localPosition = -bottom; inner.localScale = Vector3.one * k;
@@ -178,7 +178,7 @@ namespace HomerunKing.EditorTools
                     var hf = head.Find(n); if (hf == null) continue;
                     float hh = Vector3.Distance(head.position, headTop.position);
                     // 머리 높이의 55% 지점에 모자 바닥, 살짝 앞
-                    hf.position = head.position + (headTop.position - head.position) * (n.StartsWith("Helmet") ? 0.3f : 0.48f);
+                    hf.position = head.position + (headTop.position - head.position) * (n.StartsWith("Helmet") ? 0.24f : 0.42f);
                     hf.localPosition += new Vector3(0, 0, 0.01f);
                     hf.localRotation = Quaternion.identity;
                 }
