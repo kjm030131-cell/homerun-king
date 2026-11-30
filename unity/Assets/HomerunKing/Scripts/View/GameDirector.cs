@@ -1,6 +1,12 @@
 // GameDirector.cs — 1대1 경기: 이식한 Sim(Game)을 돌리고 화면(선수·공·카메라)·입력·소리를 연결
+//
+// [11-30 개편] 끊김·순간이동 제거
+//  - 시뮬은 60Hz 고정 틱(웹 서버 Room 과 같은 간격). 화면은 직전 두 틱 사이를 보간 → 프레임률(30~144)과 무관하게 매끄럽고 같은 결과
+//  - 주자 모델은 주자 ID(rid)로 고정. 예전엔 alive() 순번이라 앞 주자가 아웃·득점되면 모델이 다른 주자 자리로 휙 넘어갔음
+//  - 타자 → 타자주자: 타석 모델 자리에서 주자 모델이 이어받아 출발(홈플레이트에서 갑자기 나타나지 않음)
+//  - 위치·회전·이동 애니메이션은 PlayerMotor(속도 블렌드트리·따라잡기·회전 제한)
+//  - 공은 BallView(최소 화면 크기·잔상·그림자·회전), 타구 카메라는 공을 화면 안에 두고 거리 따라 줌
 using System.Collections.Generic;
-using System.Linq;
 using HomerunKing.Sim;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -12,51 +18,113 @@ namespace HomerunKing.View
     public class GameDirector : MonoBehaviour
     {
         public GameObject playerPrefab; public RuntimeAnimatorController ctrl; public Transform ball; public Transform pciRoot; public Camera cam;
-        // 애니메이션 타이밍(초): 빌더가 클립에서 측정해서 넣음 (손 속도 최고점)
-        public float pitchRelease = 1.9f, swingContact = 0.55f, swingLen = 2f;
+        // 애니메이션 타이밍(초): 빌더가 클립에서 측정해서 넣음
+        public float pitchRelease = 1.9f, pitchLen = 2.8f, swingContact = 0.55f, swingLen = 2f, throwRelease = 0.35f, throwLen = 1.3f;
+        public float sprintClipSpeed = 7.2f; // 질주 클립 1배속 지면 속도(m/s) — PlayerMotor 블렌드트리와 맞춤
         public Game G; public const string ME = "me";
+        public const double STEP = 1.0 / 60; // 시뮬 고정 틱
+        public System.Action<GameEvent> onEvent; // 전광판·HUD 가 경기 이벤트를 받음
+        public System.Action<string, double, double, double> onSwing; public System.Action<float> onPitchSent; public System.Action<string, Color> onFeedback; // HUD: 내 스윙·투구·짧은 피드백
+        // 타격 시점 (웹 client/game/camera.js batCam 0~4 그대로, V 로 순환)
+        public static readonly string[] BatCamNames = { "기본 (포수 바로 뒤)", "가까이 (존 크게)", "중계 망원", "스트라이크존 정면 (가까이)", "스트라이크존 정면 (멀리)" };
+        public int batCam; public string toast; public float toastAt = -9;
+        public void Toast(string t) { toast = t; toastAt = Time.time; }
+        void Awake() { batCam = Mathf.Clamp(PlayerPrefs.GetInt("batCam", 0), 0, BatCamNames.Length - 1); }
+        float excite; // 관중 흥분도(홈런·안타 때 오르고 천천히 식음) → 관중 셰이더 전역값
         public bool myBat => G != null && G.players.TryGetValue(ME, out var p) && p.team == G.batTeam;
-        readonly List<PlayerRig> fv = new List<PlayerRig>(); readonly List<PlayerRig> rv = new List<PlayerRig>(); PlayerRig bat, ump;
-        readonly Dictionary<PlayerRig, string> cur = new Dictionary<PlayerRig, string>();
+
+        readonly List<PlayerRig> fv = new List<PlayerRig>();
+        readonly Dictionary<int, PlayerRig> runnerRigs = new Dictionary<int, PlayerRig>();
+        readonly Stack<PlayerRig> runnerPool = new Stack<PlayerRig>();
+        readonly Dictionary<PlayerRig, PlayerMotor> motors = new Dictionary<PlayerRig, PlayerMotor>();
+        PlayerRig bat, ump; BallView ballView;
         public Vector2 cursor = new Vector2(0, 0.8f); public string pitchKey = "FB"; public float gauge = -1, gaugeT; public string lastTiming; public float lastTimingAt = -9; public double lastDtMs;
-        int seenPitch = -1, swingAnimPid = -1; float camShake;
+        int seenPitch = -1, swingAnimPid = -1; float camShake; bool batterHanded; float pitchStartAt; bool pendingPitchAnim;
+        double acc; Snap prev = new Snap(), cur = new Snap();
+        string lastTeamFielding;
+
+        // 화면에 그리는 시각 = 직전 틱과 현재 틱 사이 (보간 기준)
+        public double DisplayNow => G.now - STEP + acc;
+
+        // ── 한 틱의 위치 기록(보간용) ──
+        class Snap
+        {
+            public double now; public int nf; public string team;
+            public readonly float[] fx = new float[12], fz = new float[12], fry = new float[12];
+            public readonly Dictionary<int, double> rb = new Dictionary<int, double>();
+            public bool hasBall; public Vector3 ball;
+            public void Capture(Game G)
+            {
+                now = G.now; team = G.fieldTeam; nf = Mathf.Min(G.fielders.Count, fx.Length);
+                for (int i = 0; i < nf; i++) { var f = G.fielders[i]; fx[i] = (float)f.x; fz[i] = (float)f.z; fry[i] = (float)f.ry; }
+                rb.Clear(); foreach (var r in G.runners) if (!r.@out && !r.scored) rb[r.rid] = r.b;
+                hasBall = G.ball != null && G.ball.state != "dead";
+                if (hasBall) ball = U(G.ball.x, G.ball.y, G.ball.z);
+            }
+            public void CopyFrom(Snap o)
+            {
+                now = o.now; team = o.team; nf = o.nf;
+                System.Array.Copy(o.fx, fx, nf); System.Array.Copy(o.fz, fz, nf); System.Array.Copy(o.fry, fry, nf);
+                rb.Clear(); foreach (var kv in o.rb) rb[kv.Key] = kv.Value;
+                hasBall = o.hasBall; ball = o.ball;
+            }
+        }
 
         void Start()
         {
+            PlayerMotor.SprintClipSpeed = sprintClipSpeed;
             G = new Game(MatchSetup.rules);
             G.addPlayer(ME, "나");
             G.applySettings(new Msg { innings = MatchSetup.innings, mode = MatchSetup.practice ? "practice" : MatchSetup.mode, clubs = new[] { MatchSetup.myClub, MatchSetup.cpuClub }, pitRot = "inning", tod = "night" });
             G.players[ME].team = "away"; G.players[ME].autoD = true; // 수비는 CPU 보조
+            bool auto = PlayerPrefs.GetInt("hk_autoplay", 0) == 1; // 점검용: CPU 대 CPU (HomerunKing/Test/모션 점검)
+            if (auto) { G.players[ME].team = "spec"; gameObject.AddComponent<MotionProbe>().D = this; }
             G.start();
             for (int i = 0; i < 9; i++) fv.Add(Spawn($"F{i}"));
-            for (int i = 0; i < 4; i++) rv.Add(Spawn($"R{i}"));
+            for (int i = 0; i < 5; i++) { var r = Spawn($"R{i}"); r.gameObject.SetActive(false); runnerPool.Push(r); }
             bat = Spawn("Batter"); ump = Spawn("Umpire"); ump.SetRole(Role.Umpire); ump.SetUniform(PlayerRig.Ump);
-            ump.transform.position = new Vector3(0.15f, 0, -2.3f); Anim(ump, "Umpire");
+            M(ump).Snap(new Vector3(0.15f, 0, -2.3f), 0); M(ump).Hold("Umpire");
             // 포수·주심은 타격 시점에서 가림(레이어 31, 그림자는 남음)
             foreach (var t in fv[1].GetComponentsInChildren<Transform>(true)) t.gameObject.layer = 31;
             foreach (var t in ump.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = 31;
+            ballView = ball.GetComponent<BallView>();
+            cur.Capture(G); prev.CopyFrom(cur);
         }
         PlayerRig Spawn(string n)
         {
-            var g = Instantiate(playerPrefab); g.name = n; var a = g.GetComponent<Animator>(); a.runtimeAnimatorController = ctrl; a.applyRootMotion = false;
-            return g.GetComponent<PlayerRig>();
+            var g = Instantiate(playerPrefab); g.name = n;
+            var a = g.GetComponent<Animator>(); a.runtimeAnimatorController = ctrl; a.applyRootMotion = false;
+            a.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            if (!g.TryGetComponent<PlayerMotor>(out var mo)) mo = g.AddComponent<PlayerMotor>(); // ?? 는 Unity 가짜 null 때문에 쓰면 안 됨
+            var rig = g.GetComponent<PlayerRig>(); motors[rig] = mo;
+            return rig;
         }
-        void Anim(PlayerRig r, string state, float fade = 0.15f, float t = 0)
-        {
-            if (cur.TryGetValue(r, out var s) && s == state) return; cur[r] = state;
-            var a = r.GetComponent<Animator>(); if (t > 0) a.CrossFadeInFixedTime(state, fade, 0, t); else a.CrossFadeInFixedTime(state, fade);
-        }
+        PlayerMotor M(PlayerRig r) => motors[r];
         static Vector3 U(double x, double y, double z) => new Vector3(-(float)x, (float)y, (float)z); // sim → Unity
-        string lastTeamFielding;
+        static float YawOf(double simRy) => -(float)simRy * Mathf.Rad2Deg;                           // sim ry → Unity yaw(도)
 
         void Update()
         {
             if (G == null) return;
-            float dt = Mathf.Min(Time.deltaTime, 0.05f);
+            if (Time.timeScale == 0) return; // Esc 일시정지 (GameUI)
+            if (hitStopUntil > 0 && Time.unscaledTime >= hitStopUntil) { hitStopUntil = -1; Time.timeScale = 1; }
+            float fdt = Mathf.Min(Time.deltaTime, 0.1f);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             HandleInput();
-            G.tick(dt);
-            foreach (var e in G.takeEvents()) OnEvent(e);
-            SyncView();
+            acc += fdt; int n = 0;
+            while (acc >= STEP && n < 10)
+            {
+                prev.CopyFrom(cur);
+                G.tick(STEP); acc -= STEP; n++;
+                cur.Capture(G);
+                foreach (var e in G.takeEvents()) OnEvent(e);
+            }
+            if (acc >= STEP) acc = 0; // 너무 밀리면(로딩 멈춤 등) 버림
+            Perf.Add("sim", sw.Elapsed.TotalMilliseconds); sw.Restart();
+            SyncView((float)(acc / STEP), fdt);
+            Perf.Add("view", sw.Elapsed.TotalMilliseconds);
+            excite = Mathf.Max(0, excite - fdt * 0.12f);
+            Shader.SetGlobalFloat("_CrowdExcite", excite);
         }
 
         // ── 입력 ──
@@ -66,17 +134,20 @@ namespace HomerunKing.View
             // 커서: 홈플레이트 평면(z=0)에 마우스 레이
             var ray = cam.ScreenPointToRay(ms.position.ReadValue());
             if (Mathf.Abs(ray.direction.z) > 1e-4f) { float t = (0 - ray.origin.z) / ray.direction.z; var p = ray.origin + ray.direction * t; cursor = new Vector2(Mathf.Clamp(p.x, -0.75f, 0.75f), Mathf.Clamp(p.y, 0.1f, 1.7f)); }
+            double now = DisplayNow; // 화면에 보이는 공 기준으로 타이밍 판정
+            if (myBat && kb != null && kb.vKey.wasPressedThisFrame) { batCam = (batCam + 1) % BatCamNames.Length; PlayerPrefs.SetInt("batCam", batCam); Toast("타격 시점: " + BatCamNames[batCam]); }
             if (myBat)
             {
                 bool c = ms.leftButton.wasPressedThisFrame || (kb != null && kb.spaceKey.wasPressedThisFrame), pw = ms.rightButton.wasPressedThisFrame;
-                if ((c || pw) && G.phase == "pitching" && G.pitch != null && !G.pitch.swung && G.now > G.pitch.t0)
+                if ((c || pw) && G.phase == "pitching" && G.pitch != null && !G.pitch.swung && now > G.pitch.t0)
                 {
-                    var p = G.pitch; double d = G.now - p.arrive;
+                    var p = G.pitch; double d = now - p.arrive;
                     double sx = -cursor.x, sy = cursor.y; // 커서(Unity) → sim
                     G.handle(ME, new Msg { t = "swing", pid = p.id, mode = pw ? "power" : "contact", dt = d, ax = sx - p.tx, ay = sy - p.ty });
+                    onSwing?.Invoke(G.buntStance ? "bunt" : pw ? "power" : "contact", d, sx - p.tx, sy - p.ty);
                     lastDtMs = d * 1000; lastTiming = d < -0.05 ? "EARLY" : d > 0.05 ? "LATE" : "PERFECT"; lastTimingAt = Time.time;
                 }
-                if (kb != null && kb.bKey.wasPressedThisFrame) G.handle(ME, new Msg { t = "bunt", on = !G.buntStance });
+                if (kb != null && kb.bKey.wasPressedThisFrame) { G.handle(ME, new Msg { t = "bunt", on = !G.buntStance }); onFeedback?.Invoke(G.buntStance ? "번트 자세 · 공 들어올 때 클릭" : "강공 자세", new Color(0.62f, 0.82f, 1f)); }
             }
             else if (G.phase == "pitch" && G.pitcherCtrl() == ME)
             {
@@ -84,130 +155,305 @@ namespace HomerunKing.View
                 if (ms.leftButton.wasPressedThisFrame)
                 {
                     if (gauge < 0) { gauge = 0; gaugeT = Time.time; }
-                    else { G.handle(ME, new Msg { t = "pitch", type = pitchKey, tx = -cursor.x, ty = cursor.y, power = gauge }); gauge = -1; }
+                    else { G.handle(ME, new Msg { t = "pitch", type = pitchKey, tx = -cursor.x, ty = cursor.y, power = gauge }); onPitchSent?.Invoke(gauge); gauge = -1; }
                 }
                 if (kb != null && kb.qKey.wasPressedThisFrame) G.handle(ME, new Msg { t = "pick" });
             }
             if (gauge >= 0) gauge = Mathf.PingPong((Time.time - gaugeT) * 1.1f, 1.15f);
             if (myBat && kb != null && kb.rKey.wasPressedThisFrame) G.handle(ME, new Msg { t = "steal" });
+            // ABS 챌린지 (주심 콜 직후 3.2초) · 주루 (E 추가 진루 / Q 귀루)
+            if (kb != null && kb.cKey.wasPressedThisFrame && G.chal != null && G.chal.req == null && G.chal.team == G.players[ME].team) { G.handle(ME, new Msg { t = "challenge" }); onFeedback?.Invoke("ABS 챌린지 신청!", new Color(0.35f, 0.72f, 1f)); }
+            if (kb != null && G.phase == "live" && G.batTeam == G.players[ME].team)
+            {
+                if (kb.eKey.wasPressedThisFrame) { G.handle(ME, new Msg { t = "run", go = true }); onFeedback?.Invoke("전 주자 추가 진루!", new Color(1f, 0.81f, 0.25f)); }
+                if (kb.qKey.wasPressedThisFrame) { G.handle(ME, new Msg { t = "run", go = false }); onFeedback?.Invoke("귀루!", new Color(0.62f, 0.82f, 1f)); }
+            }
         }
+
+        static int I(object o) => o == null ? -1 : System.Convert.ToInt32(o);
 
         // ── 이벤트 → 애니메이션·소리 ──
         void OnEvent(GameEvent e)
         {
+            onEvent?.Invoke(e);
+            if (e.e == "hr") excite = 1f; else if (e.e == "hit" || e.e == "score") excite = Mathf.Max(excite, 0.55f); else if (e.e == "contact") excite = Mathf.Max(excite, 0.2f);
             switch (e.e)
             {
                 case "contact":
                     {
-                        string grade = e["grade"] as string; int foul = (int)e["foul"];
+                        string grade = e["grade"] as string; int foul = I(e["foul"]);
                         Sfx.Play(foul == 1 ? "bat_tip" : grade == "perfect" ? "bat_perfect" : grade == "good" ? "bat_good" : "bat_weak", 1, 0.03f);
-                        if (grade == "perfect") camShake = 0.25f;
+                        // 타격감: 히트스톱(맞는 순간 아주 잠깐 멈춤) + 타구 속도만큼 화면 흔들림·줌 펀치 + 강한 타구는 관중 함성
+                        float ev = e["ev"] != null ? System.Convert.ToSingle(e["ev"]) : 100f;
+                        if (foul != 1)
+                        {
+                            float stop = grade == "perfect" ? 0.11f : grade == "good" ? 0.075f : 0.04f;
+                            if (Settings.HitStop == 1) { Time.timeScale = 0.03f; hitStopUntil = Time.unscaledTime + stop; }
+                            camShake = Mathf.Max(camShake, Mathf.Clamp01((ev - 90f) / 90f) * 0.35f + (grade == "perfect" ? 0.15f : 0));
+                            fovKick = grade == "perfect" ? -7f : grade == "good" ? -4f : -2f;
+                            if (ev > 150) Sfx.Swell(0.6f + Mathf.Clamp01((ev - 150) / 40f) * 0.3f, 2.5f);
+                        }
+                        else camShake = Mathf.Max(camShake, 0.06f);
+                        onImpact?.Invoke(grade, ev, foul == 1);
+                        if (foul == 1) foulPid = I(e["pid"]); // 파울: 타자는 타석에서 지켜봄 (주자 모델로 안 넘김)
+                        hitAt = Time.time;
                         break;
                     }
-                case "catch": if ((int)e["pitch"] == 1) Sfx.Play("mitt_pop", 0.9f); else Sfx.Play("mitt_soft", 0.7f); break;
+                case "catch":
+                    {
+                        if (I(e["pitch"]) == 1) Sfx.Play("mitt_pop", 0.9f); else Sfx.Play("mitt_soft", 0.7f);
+                        int i = I(e["i"]);  // 수비수 모델이 시뮬 위치보다 늦으면 포구 순간 공 옆으로 (안 잡았는데 아웃처럼 보이던 것)
+                        if (I(e["pitch"]) != 1 && i >= 0 && i < fv.Count && i < G.fielders.Count) { var f = G.fielders[i]; var tp = U(f.x, 0, f.z); tp.y = Ground.Y(tp.x, tp.z); var mo = M(fv[i]); if ((fv[i].transform.position - tp).sqrMagnitude > 0.25f) mo.Snap(tp, fv[i].transform.eulerAngles.y); }
+                        break;
+                    }
                 case "hr": Sfx.Play("crowd_cheer", 1, 0.02f); Sfx.Swell(0.95f, 5f); break;
                 case "hit": Sfx.Play("crowd_cheer", 0.5f); break;
-                case "out": if ((string)e["kind"] == "k") Sfx.Play("crowd_groan", 0.45f); break;
+                case "out": if ((e["kind"] as string) == "k") Sfx.Play("crowd_groan", 0.45f); break;
                 case "wall": Sfx.Play("fence_hit", 0.8f); break;
                 case "release": Sfx.Play("whoosh", 0.25f); break;
+                case "throw":
+                    {   // 송구: 릴리스 순간에 맞춰 송구 클립을 릴리스 프레임부터 (팔로스루)
+                        int i = I(e["i"]); if (i < 0 || i >= fv.Count || i >= G.fielders.Count) break;
+                        if (G.fielders[i].pos == "P" && G.phase == "pitching") break;
+                        float t0 = Mathf.Max(0, throwRelease - 0.18f);
+                        M(fv[i]).Action("Throw", throwLen - t0, 0.08f, t0);
+                        break;
+                    }
+                case "dive":
+                    {   // 다이빙: 클립이 옆으로 몸을 날리는 동작이라 진행 방향에서 65° 돌려서 고정 (웹 clips.json yaw -65 와 같은 보정)
+                        int i = I(e["i"]); if (i < 0 || i >= fv.Count || i >= G.fielders.Count) break;
+                        var f = G.fielders[i];
+                        M(fv[i]).Action("Dive", 1.9f, 0.06f, 0.55f, YawOf(f.ry) + 65f);
+                        break;
+                    }
+                case "slide":
+                    {
+                        int rid = I(e["rid"]);
+                        if (runnerRigs.TryGetValue(rid, out var r)) M(r).Action("Slide", 1.05f, 0.08f);
+                        break;
+                    }
             }
         }
+        float hitAt = -9; float hitStopUntil = -1, fovKick; public System.Action<string, float, bool> onImpact; float swingEndAt; bool swingEndPending; int foulPid = -1;
 
         // ── 화면 동기화 ──
-        void SyncView()
+        void SyncView(float alpha, float dt)
         {
-            // 수비수
+            SyncFielders(alpha, dt);
+            SyncRunners(alpha, dt);
+            SyncBatter();
+            SyncBall(alpha, dt);
+            pciRoot.gameObject.SetActive(false); // PCI 는 HUD(GameUI)가 화면에 그림
+            UpdateCamera(dt);
+        }
+
+        void SyncFielders(float alpha, float dt)
+        {
+            bool interp = prev.nf == cur.nf && prev.team == cur.team;
+            bool teamChanged = lastTeamFielding != G.fieldTeam;
             for (int i = 0; i < fv.Count; i++)
             {
-                var r = fv[i]; bool on = i < G.fielders.Count; r.gameObject.SetActive(on); if (!on) continue;
-                var f = G.fielders[i]; var team = G.fieldTeam;
-                if (lastTeamFielding != team) { r.SetRole(f.pos == "C" ? Role.Catcher : f.pos == "P" ? Role.Pitcher : Role.Fielder); Uniformize(r, team); }
-                var target = U(f.x, 0, f.z); if (f.pos == "P") target.y = 0.25f;
-                r.transform.position = Vector3.Lerp(r.transform.position, target, 1 - Mathf.Exp(-25 * Time.deltaTime));
-                var yaw = -(float)f.ry * Mathf.Rad2Deg; r.transform.rotation = Quaternion.Slerp(r.transform.rotation, Quaternion.Euler(0, yaw, 0), 1 - Mathf.Exp(-12 * Time.deltaTime));
-                if (f.pos == "P" && (G.phase == "pitching") && G.pitch != null)
+                var r = fv[i]; bool on = i < G.fielders.Count;
+                if (r.gameObject.activeSelf != on) r.gameObject.SetActive(on);
+                if (!on) continue;
+                var f = G.fielders[i]; var mo = M(r);
+                float x = cur.fx[i], z = cur.fz[i], ry = cur.fry[i];
+                if (interp && i < prev.nf) { x = Mathf.Lerp(prev.fx[i], x, alpha); z = Mathf.Lerp(prev.fz[i], z, alpha); ry = Mathf.LerpAngle(prev.fry[i] * Mathf.Rad2Deg, ry * Mathf.Rad2Deg, alpha) * Mathf.Deg2Rad; }
+                var target = U(x, 0, z); target.y = Ground.Y(target.x, target.z);
+                if (teamChanged)
+                {   // 공수 교대: 새 팀이 수비 위치에 바로 섬(교대는 화면 전환 사이라 순간 배치가 자연스러움)
+                    r.SetRole(f.pos == "C" ? Role.Catcher : f.pos == "P" ? Role.Pitcher : Role.Fielder); Uniformize(r, G.fieldTeam);
+                    mo.Snap(target, YawOf(ry)); mo.Release();
+                }
+                mo.SetMoveState(f.pos == "P" && G.phase != "live" ? "MovePIdle" : "MoveReady");
+                // 투수: 투구 동작은 실제 릴리스 시각에 클립의 릴리스 프레임이 오도록
+                if (f.pos == "P" && G.phase == "pitching" && G.pitch != null)
                 {
-                    if (seenPitch != G.pitch.id) { seenPitch = G.pitch.id; float startIn = (float)(G.pitch.t0 - G.now) - pitchRelease; cur.Remove(r); Anim(r, "Pitch", 0.1f, Mathf.Max(0, -startIn)); pitchStartAt = Time.time + Mathf.Max(0, startIn); pendingPitchAnim = startIn > 0; }
-                    if (pendingPitchAnim && Time.time >= pitchStartAt) { pendingPitchAnim = false; cur.Remove(r); Anim(r, "Pitch", 0.1f); }
-                    r.transform.rotation = Quaternion.Euler(0, 180, 0);
+                    double now = DisplayNow;
+                    if (seenPitch != G.pitch.id)
+                    {
+                        seenPitch = G.pitch.id; float startIn = (float)(G.pitch.t0 - now) - pitchRelease;
+                        if (startIn > 0) { pendingPitchAnim = true; pitchStartAt = Time.time + startIn; }
+                        else { pendingPitchAnim = false; M(r).Action("Pitch", pitchLen + startIn, 0.1f, -startIn); }
+                    }
+                    if (pendingPitchAnim && Time.time >= pitchStartAt) { pendingPitchAnim = false; mo.Action("Pitch", pitchLen, 0.1f); }
+                    // 투구 동작 중엔 마운드에 그대로 (예전엔 시뮬 위치를 10.5m/s 로 쫓아가며 다리 안 움직이고 미끄러짐). 동작 끝나면 뛰어서 따라감
+                    if (mo.InAction || pendingPitchAnim) mo.Stay(180f, dt); else mo.Drive(target, 180f, dt);
                     continue;
                 }
-                if (f.pos == "C" && G.phase != "live") { Anim(r, "Catcher"); r.transform.rotation = Quaternion.identity; continue; }
-                Anim(r, f.mv == 2 ? "Sprint" : f.mv == 1 ? "Run" : (G.phase == "live" ? "Ready" : f.pos == "P" ? "PIdle" : "Ready"));
-                if (G.now - f.dv < 0.9) Anim(r, "Dive", 0.05f);
+                // 포수: 자리에 있을 땐 앉은 자세, 자리로 돌아가는 중(0.4m 넘게 떨어짐)이면 일어나서 걸어감 — 앉은 채 미끄러지던 것
+                bool cHome = (new Vector3(target.x, 0, target.z) - new Vector3(r.transform.position.x, 0, r.transform.position.z)).sqrMagnitude < 0.16f;
+                if (f.pos == "C" && G.phase != "live" && cHome) { mo.Hold("Catcher"); mo.Drive(target, 0f, dt, false); continue; }
+                if (f.pos == "C" && mo.State == "Catcher") mo.Release();
+                mo.accel = G.phase == "live" ? 45f : 18f; mo.Drive(target, YawOf(ry), dt);
             }
             lastTeamFielding = G.fieldTeam;
-            // 주자
-            var al = G.alive();
-            for (int i = 0; i < rv.Count; i++)
-            {
-                var r = rv[i]; bool on = i < al.Count && G.phase != "lobby" && !(al[i].batter && al[i].b < 0.01); r.gameObject.SetActive(on); if (!on) continue;
-                var rn = al[i]; var xz = S.runnerXZ(rn.b); var p = U(xz[0], 0, xz[1]);
-                var prev = r.transform.position; r.transform.position = Vector3.Lerp(prev, p, 1 - Mathf.Exp(-25 * Time.deltaTime));
-                var mv = p - prev; mv.y = 0;
-                if (mv.sqrMagnitude > 1e-6f) r.transform.rotation = Quaternion.Slerp(r.transform.rotation, Quaternion.LookRotation(mv), 0.3f);
-                if (!cur.ContainsKey(r) || r.role != Role.Runner) { r.SetRole(Role.Runner); Uniformize(r, G.batTeam); }
-                Anim(r, rn.slide != 0 && G.now - rn.slide < 1 ? "Slide" : mv.magnitude > 0.02f ? "Sprint" : "Lead");
-            }
-            // 타자 (타석)
-            bool atBat = G.batter != null && (G.phase == "pitch" || G.phase == "pitching" || (G.phase == "result" && G.play == null && G.ball == null));
-            bat.gameObject.SetActive(atBat || (G.phase == "live" && G.ball != null && G.ball.batted && G.now - G.play?.t0 < 0.4));
-            if (bat.gameObject.activeSelf)
-            {
-                int h = G.batter != null ? G.batter.h : 1;
-                bat.transform.position = new Vector3(h == 1 ? -0.95f : 0.95f, 0, 0.25f); bat.transform.rotation = Quaternion.Euler(0, h == 1 ? 90 : -90, 0);
-                bat.transform.localScale = new Vector3(h == 1 ? 1 : -1, 1, 1);
-                if (bat.role != Role.Batter) { bat.SetRole(Role.Batter); Uniformize(bat, G.batTeam); cur.Remove(bat); }
-                var p = G.pitch;
-                if (p != null && p.swung && p.swingAt != null && swingAnimPid != p.id)
-                {
-                    swingAnimPid = p.id; float into = (float)(G.now - p.swingAt.Value) + swingContact; // 스윙 클립의 '맞는 프레임'을 실제 스윙 시각에 맞춤
-                    cur.Remove(bat); Anim(bat, G.buntStance ? "Bunt" : "Swing", 0.05f, Mathf.Clamp(into, 0, swingLen));
-                }
-                else if (p == null || !p.swung) Anim(bat, G.buntStance ? "BuntStance" : "Stance");
-            }
-            if (G.phase == "pitch") swingAnimPid = -1;
-            // 공
-            Vector3 bp = new Vector3(0, -10, 0);
-            if (G.phase == "pitching" && G.pitch != null)
-            {
-                var p = G.pitch; double s = (G.now - p.t0) / p.T;
-                if (s >= 0) { var q = S.pitchPos(p, System.Math.Min(s, 1.25)); bp = U(q[0], q[1], q[2]); }
-            }
-            else if (G.ball != null && G.ball.state != "dead") bp = U(G.ball.x, G.ball.y, G.ball.z);
-            ball.position = bp;
-            pciRoot.gameObject.SetActive(myBat && (G.phase == "pitch" || G.phase == "pitching"));
-            pciRoot.position = new Vector3(cursor.x, cursor.y, 0.0f);
-            UpdateCamera();
         }
-        float pitchStartAt; bool pendingPitchAnim;
+
+        readonly HashSet<int> seenRid = new HashSet<int>(); readonly List<int> dropRid = new List<int>();
+        void SyncRunners(float alpha, float dt)
+        {
+            seenRid.Clear();
+            if (G.phase != "lobby")
+                foreach (var rn in G.runners)
+                {
+                    if (rn.@out || rn.scored) continue;
+                    if (rn.batter && (rn.b < 0.01 || (G.pitch != null && foulPid == G.pitch.id))) continue; // 아직 타석이거나 파울(타자 모델이 그림)
+                    seenRid.Add(rn.rid);
+                    double b = cur.rb.TryGetValue(rn.rid, out var bc) ? bc : rn.b;
+                    if (prev.rb.TryGetValue(rn.rid, out var bp)) b = bp + (b - bp) * alpha;
+                    var xz = S.runnerXZ(b); var target = U(xz[0], 0, xz[1]);
+                    float faceMound = Mathf.Atan2(0 - target.x, Ground.MoundZ - target.z) * Mathf.Rad2Deg;
+                    if (!runnerRigs.TryGetValue(rn.rid, out var r))
+                    {
+                        r = runnerPool.Count > 0 ? runnerPool.Pop() : Spawn($"R{runnerRigs.Count + runnerPool.Count}");
+                        runnerRigs[rn.rid] = r;
+                        r.gameObject.SetActive(true);
+                        r.SetRole(Role.Runner); Uniformize(r, G.batTeam);
+                        var mo0 = M(r); mo0.SetMoveState("MoveLead", 0f);
+                        if (rn.batter && bat.gameObject.activeSelf)
+                        {   // 타자주자: 타석 모델 자리·방향에서 이어받아 1루로 출발
+                            var bp0 = bat.transform.position; float H1 = (float)S.H; // 1루 쪽을 보고 출발
+                            mo0.Snap(new Vector3(bp0.x, 0, bp0.z), Mathf.Atan2(H1 - bp0.x, H1 - bp0.z) * Mathf.Rad2Deg);
+                            batterHanded = true; bat.gameObject.SetActive(false);
+                        }
+                        else mo0.Snap(target, faceMound);
+                    }
+                    M(r).SetMoveState("MoveLead");
+                    M(r).Drive(target, faceMound, dt);
+                }
+            dropRid.Clear();
+            foreach (var kv in runnerRigs) if (!seenRid.Contains(kv.Key)) dropRid.Add(kv.Key);
+            foreach (var rid in dropRid) { var r = runnerRigs[rid]; runnerRigs.Remove(rid); r.gameObject.SetActive(false); runnerPool.Push(r); }
+        }
+
+        void SyncBatter()
+        {
+            if (G.phase == "pitch") { swingAnimPid = -1; batterHanded = false; }
+            bool atBat = G.batter != null && (G.phase == "pitch" || G.phase == "pitching" || (G.phase == "result" && G.play == null && G.ball == null));
+            bool foulNow = G.pitch != null && foulPid == G.pitch.id && (G.phase == "live" || G.phase == "result");
+            bool afterHit = (G.phase == "live" && G.ball != null && G.ball.batted && !batterHanded && G.play != null && G.now - G.play.t0 < 1.2) || foulNow;
+            bool show = (atBat || afterHit) && !batterHanded;
+            if (bat.gameObject.activeSelf != show) bat.gameObject.SetActive(show);
+            if (!show) return;
+            int h = G.batter != null ? G.batter.h : 1;
+            var mo = M(bat);
+            mo.Snap(BatterSetup.Pos(h), BatterSetup.Yaw(h));
+            bat.transform.localScale = new Vector3(BatterSetup.Scale(h), 1, 1); // Mixamo 타격 클립 = 우타. 좌타는 거울
+            if (bat.role != Role.Batter) { bat.SetRole(Role.Batter); Uniformize(bat, G.batTeam); }
+            var p = G.pitch;
+            if (p != null && p.swung && p.swingAt != null && swingAnimPid != p.id)
+            {   // 스윙 클립의 '맞는 프레임'을 실제 스윙 시각에 맞춤 (스윙 클립 = 웹처럼 0~1.62초만)
+                swingAnimPid = p.id; float into = Mathf.Clamp((float)(DisplayNow - p.swingAt.Value) + swingContact, 0, swingLen);
+                bool bunt = G.buntStance;
+                mo.HoldAt(bunt ? "Bunt" : "Swing", 0.05f, bunt ? 0 : into);
+                swingEndAt = Time.time + Mathf.Max(0.1f, swingLen - into - 0.12f); swingEndPending = true;
+            }
+            else if (p != null && swingAnimPid == p.id && swingEndPending && Time.time >= swingEndAt)
+            {   // 스윙 끝: 헛스윙이면 배트 내리는 반응(BatStrike), 맞혔으면(파울 등) 자연스럽게 타격 자세로
+                swingEndPending = false;
+                bool hit = G.lastHit != null && G.lastHit.Value.id == p.id;
+                if (!hit && !G.buntStance) mo.Hold("BatStrike", 0.3f); else mo.Hold(G.buntStance ? "BuntStance" : "Stance", 0.45f);
+            }
+            else if (p == null || !p.swung) mo.Hold(G.buntStance ? "BuntStance" : "Stance", 0.35f);
+        }
+
+        // ── 공 ──
+        void SyncBall(float alpha, float dt)
+        {
+            if (ballView == null) { ballView = ball.GetComponent<BallView>(); if (ballView == null) return; }
+            double now = DisplayNow;
+            if (G.phase == "pitching" && G.pitch != null && (G.ball == null || !G.ball.batted))
+            {
+                var p = G.pitch; double s = (now - p.t0) / p.T;
+                if (s < 0) { ballView.Hide(); return; }
+                var q = S.pitchPos(p, System.Math.Min(s, 1.25));
+                // 투구 회전: 구종별 대략(포심 백스핀, 커브 탑스핀, 슬라이더 자이로)
+                Vector3 spin = p.type == "CB" ? new Vector3(-180, 0, 0) : p.type == "SL" ? new Vector3(0, 0, 160) : p.type == "CH" || p.type == "SP" ? new Vector3(90, 0, 0) : new Vector3(230, 0, 0);
+                ballView.Show(U(q[0], q[1], q[2]), spin, false, cam, dt);
+                return;
+            }
+            if (G.ball == null || G.ball.state == "dead" || !cur.hasBall) { ballView.Hide(); return; }
+            var pos = cur.ball;
+            if (prev.hasBall && (cur.ball - prev.ball).sqrMagnitude < 16f) pos = Vector3.Lerp(prev.ball, cur.ball, alpha);
+            var b = G.ball;
+            var w = new Vector3((float)b.sx, -(float)b.sy, -(float)b.sz); // 축벡터는 x 반전 좌표에서 (x, -y, -z)
+            bool flying = b.holder < 0 && (b.state == "air" || b.state == "thrown" || (b.state == "ground" && b.vy * b.vy + b.vx * b.vx + b.vz * b.vz > 9));
+            ballView.Show(pos, w, flying && b.state != "ground", cam, dt);
+        }
+
         void Uniformize(PlayerRig r, string team)
         {
             int ci = team == "home" ? G.set.clubs[1] : G.set.clubs[0]; var cl = Clubs.clubOf(ci);
             r.SetUniform(team == "home" ? PlayerRig.Home(PlayerRig.Hex(cl.c1)) : PlayerRig.Away(PlayerRig.Hex(cl.c1), PlayerRig.Hex(cl.c2)));
         }
 
-        // ── 카메라: 타격(포수 뒤) / 투구(투수 뒤) / 인플레이(높은 중계 시점이 공을 따라감) ──
-        Vector3 camPos; Quaternion camRot; bool camInit;
-        void UpdateCamera()
+        // ── 카메라 ──
+        // 타격(포수 뒤) / 투구(투수 뒤) / 타구: 중계 카메라
+        //  타구 카메라 원칙(사용자 피드백): 공을 '휙휙' 쫓지 않되 공이 화면 밖으로 나가면 안 됨
+        //  → 위치는 홈 뒤 높은 곳에서 천천히만 움직이고, 시선은 공(약간 앞)을 빠르게 겨냥, 멀어지면 줌(FOV)으로 크기 유지
+        Vector3 camPos; Quaternion camRot; float camFov = 40; bool camInit; int lastBatCam = -1;
+        void UpdateCamera(float dt)
         {
-            Vector3 pos; Quaternion rot;
-            if (G.phase == "live" && G.ball != null && G.ball.batted || (G.phase == "result" && G.ball != null && G.ball.ghost))
+            Vector3 pos; Quaternion rot; float fov = 40; float posK = 8f, rotK = 8f;
+            bool batted = (G.phase == "live" && G.ball != null && G.ball.batted) || (G.phase == "result" && G.ball != null && G.ball.ghost);
+            if (batted)
             {
-                var b = ball.position; var look = new Vector3(b.x * 0.75f, Mathf.Max(0, b.y * 0.6f), b.z * 0.75f + 4);
-                pos = new Vector3(look.x * 0.35f, 16 + b.z * 0.05f, -24 + look.z * 0.3f); rot = Quaternion.LookRotation(look - pos);
+                var b = ball.position; float since = Time.time - hitAt;
+                Vector3 vel = G.ball != null ? new Vector3(-(float)G.ball.vx, (float)G.ball.vy, (float)G.ball.vz) : Vector3.zero;
+                var aim = b + vel * 0.12f; aim.y = Mathf.Max(0.3f, aim.y);
+                // 처음 0.35초: 타석 뒤 시점 그대로 고개만 → 이후 홈 뒤 높은 중계석으로 천천히
+                float k = Mathf.SmoothStep(0, 1, Mathf.Clamp01((since - 0.35f) / 1.4f));
+                var low = new Vector3(0.25f, 1.6f, -3.8f);
+                var flat = new Vector3(b.x, 0, b.z); float range = flat.magnitude;
+                var high = new Vector3(b.x * 0.18f, 13f + range * 0.05f, -22f + Mathf.Min(range, 120f) * 0.12f);
+                pos = Vector3.Lerp(low, high, k);
+                rot = Quaternion.LookRotation(aim - pos);
+                float dist = Vector3.Distance(pos, aim);
+                // 공 주변 약 34m(가까우면 넓게)가 화면 높이에 들어오도록 줌
+                float frame = Mathf.Lerp(26f, 40f, Mathf.Clamp01(range / 90f));
+                fov = Mathf.Clamp(2f * Mathf.Atan(frame * 0.5f / Mathf.Max(dist, 1f)) * Mathf.Rad2Deg, 16f, 55f);
+                posK = 2.5f; rotK = 14f;
             }
             else if (!myBat && (G.phase == "pitch" || G.phase == "pitching"))
-            { pos = new Vector3(0.6f, 2.6f, 25.5f); rot = Quaternion.LookRotation(new Vector3(0, 0.7f, 0) - pos); }
-            else { pos = new Vector3(0.25f, 1.5f, -3.6f); rot = Quaternion.LookRotation(new Vector3(0, 1.0f, 16f) - pos); }
+            {   // 투수: 조준 중엔 투수 머리 위 망원(웹 aim), 던질 땐 같은 줄 조금 뒤(웹 throw)
+                if (G.phase == "pitch") { pos = new Vector3(-0.5f, 3.2f, 24.6f); rot = Quaternion.LookRotation(new Vector3(-0.02f, 0.8f, 0) - pos); fov = 9.5f; posK = rotK = 6; }
+                else { pos = new Vector3(-0.8f, 3.9f, 28.6f); rot = Quaternion.LookRotation(new Vector3(-0.06f, 0.65f, 3) - pos); fov = 19; posK = rotK = 3.2f; }
+            }
+            else
+            {   // 타격 시점 batCam 0~4 (웹 camera.js). sd: 우타자 1 / 좌타자 -1, 웹 x 에 -sd 를 곱한 값이 유니티 x
+                float sd = G.batter != null && G.batter.h == -1 ? -1 : 1; Vector3 look;
+                var z = G.zoneNow(); float zx = -(float)(z.x0 + z.x1) / 2, zy = (float)(z.y0 + z.y1) / 2;
+                switch (batCam)
+                {
+                    case 1: pos = new Vector3(0.55f * sd, 1.66f, -3.6f); look = new Vector3(-0.7f * sd, -0.35f, 14); fov = 38; break;
+                    case 2: { float H = 1.72f; pos = new Vector3(0.32f * sd, H, -6.6f); look = new Vector3(0.08f * sd, H + (1.26f - H) * (18.6f / 6.6f), 12); fov = 25; break; }
+                    case 3: pos = new Vector3(zx, zy + 0.06f, -2.6f); look = new Vector3(zx, zy + 0.55f, 18.4f); fov = 30; break;
+                    case 4: pos = new Vector3(zx, zy + 0.32f, -6.2f); look = new Vector3(zx, zy + 0.5f, 18.4f); fov = 27; break;
+                    default: pos = new Vector3(0.18f * sd, 1.90f, -3.6f); look = new Vector3(-0.02f * sd, 0.0f, 8); fov = 40; break;
+                }
+                rot = Quaternion.LookRotation(look - pos);
+            }
             bool batView = myBat && G.phase != "live" && !(G.ball != null && G.ball.ghost);
-            cam.cullingMask = batView ? ~(1 << 31) : ~0;
-            if (!camInit) { camPos = pos; camRot = rot; camInit = true; }
-            float k = 1 - Mathf.Exp(-(G.phase == "live" ? 5f : 8f) * Time.deltaTime);
-            camPos = Vector3.Lerp(camPos, pos, k); camRot = Quaternion.Slerp(camRot, rot, k);
+            if (batCam != lastBatCam) { lastBatCam = batCam; if (batView) camInit = false; } // V: 시점은 바로 전환(컷)
+            if (!camInit) { camPos = pos; camRot = rot; camFov = fov; camInit = true; }
+            camPos = Vector3.Lerp(camPos, pos, 1 - Mathf.Exp(-posK * dt));
+            camRot = Quaternion.Slerp(camRot, rot, 1 - Mathf.Exp(-rotK * dt));
+            camFov = Mathf.Lerp(camFov, fov, 1 - Mathf.Exp(-4f * dt));
             if ((camPos - pos).sqrMagnitude > 900) { camPos = pos; camRot = rot; }
-            camShake = Mathf.Max(0, camShake - Time.deltaTime);
-            cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * camShake * 0.06f, camRot);
+            // 안전장치: 감쇠 때문에 공이 화면 가장자리 밖으로 나가면 바로 겨냥
+            if (batted && ballView != null)
+            {
+                cam.transform.SetPositionAndRotation(camPos, camRot); cam.fieldOfView = camFov;
+                var vp = cam.WorldToViewportPoint(ball.position);
+                if (vp.z < 0 || vp.x < 0.08f || vp.x > 0.92f || vp.y < 0.1f || vp.y > 0.9f) camRot = Quaternion.Slerp(camRot, rot, 0.5f);
+            }
+            // 포수·주심은 카메라가 홈 뒤 낮은 곳(타석 시점·타구 직후)에 있을 때 가림 — 예전엔 타구 직후 주심 등이 화면을 막았음
+            cam.cullingMask = batView || (camPos.z < -1.2f && camPos.y < 4f) ? ~(1 << 31) : ~0;
+            camShake = Mathf.Max(0, camShake - dt);
+            fovKick = Mathf.Lerp(fovKick, 0, 1 - Mathf.Exp(-6f * Time.unscaledDeltaTime));
+            cam.fieldOfView = Mathf.Max(5f, camFov + fovKick * Settings.ShakeMul * (camFov / 40f));
+            float shk = camShake * Settings.ShakeMul; cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * shk * 0.09f, camRot * Quaternion.Euler(Random.insideUnitSphere * shk * 0.8f));
         }
     }
 }

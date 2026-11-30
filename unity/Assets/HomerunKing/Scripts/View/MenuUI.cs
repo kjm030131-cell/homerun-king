@@ -1,6 +1,10 @@
-// MenuUI.cs — 메인 메뉴 (웹판 키아트·로고): 1대1 경기 / 타격 연습, 구단·규칙·이닝 고르기
+// MenuUI.cs — 메인 메뉴 (콘솔 야구 게임식 프런트엔드)
+//  메인: 키아트가 천천히 줌인, 왼쪽에 큰 기울임 메뉴(영문 소제목 + 한글)가 차례로 밀려 들어옴, 마우스 올리면 금색 띠가 깔리고 설명이 바뀜
+//  매치업: 두 구단 패널(팀 색 그라데이션 · 큰 엠블럼 · ◀▶ 로 바꾸기) + VS + 규칙·이닝 칩 + PLAY BALL → 중계식 전환(Stinger)으로 경기 씬
+//  Esc = 뒤로
 using HomerunKing.Sim;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using static HomerunKing.View.UIKit;
 
@@ -9,66 +13,186 @@ namespace HomerunKing.View
     public class MenuUI : MonoBehaviour
     {
         public Texture2D background, logo;
-        Text myT, cpuT, ruleT, innT; RectTransform main, setup; bool practice;
+        RectTransform root, bgR, main, setup, descR; Text descT, descK; bool practice, inSetup;
+        readonly System.Collections.Generic.List<RectTransform> items = new System.Collections.Generic.List<RectTransform>();
+        // 매치업
+        RectTransform[] teamPanel = new RectTransform[2]; Poly[] teamBg = new Poly[2]; RectTransform[] teamEm = new RectTransform[2]; Text[] teamName = new Text[2], teamCity = new Text[2];
+        Text ruleV, innV; RectTransform vs;
+
+        static readonly (string k, string t, string d)[] MENU = {
+            ("EXHIBITION", "1대1 경기", "구단을 골라 CPU 와 한 경기. 공격은 타격, 수비는 투구."),
+            ("BATTING PRACTICE", "타격 연습", "아웃 걱정 없이 마음껏 치기. 구종·코스 감 잡기."),
+            ("HOME RUN DERBY", "홈런 더비", "아웃 10개 전에 몇 개나 넘길 수 있을까."),
+            ("SETTINGS", "설정", "화면 · 소리 · 타격 시점 · 화면 흔들림 · 조작 안내."),
+            ("QUIT", "종료", "게임을 끝냅니다.") };
 
         void Start()
         {
-            var c = Canvas("Menu").transform;
-            var bg = Box(c, "BG", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, Color.white); Fill(bg.rectTransform);
-            if (background) { bg.sprite = Sprite(background); bg.preserveAspect = false; } else bg.color = NavyD;
-            var shade = Box(c, "Shade", new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(900, 1080), new Color(0.03f, 0.06f, 0.14f, 0.62f)); shade.rectTransform.anchorMin = new Vector2(0, 0); shade.rectTransform.anchorMax = new Vector2(0, 1); shade.rectTransform.sizeDelta = new Vector2(900, 0);
-            // 상단 바 + 로고
-            var top = Box(c, "Top", new Vector2(0.5f, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(0, 96), new Color(0.03f, 0.06f, 0.14f, 0.9f)); top.rectTransform.anchorMin = new Vector2(0, 1); top.rectTransform.anchorMax = new Vector2(1, 1); top.rectTransform.sizeDelta = new Vector2(0, 96);
-            Box(top.transform, "Line", new Vector2(0.5f, 0), new Vector2(0.5f, 0), Vector2.zero, new Vector2(4000, 2), new Color(1, 1, 1, 0.6f));
-            if (logo) { var li = Box(top.transform, "Logo", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(60, 0), new Vector2(300, 70), Color.white); li.sprite = Sprite(logo); li.preserveAspect = true; }
-            else { Box(top.transform, "Slash", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(60, 0), new Vector2(14, 56), Gold).transform.localRotation = Quaternion.Euler(0, 0, -18); Label(top.transform, "Title", "WALK-OFF", 56, White, TextAnchor.MiddleLeft, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(90, 0), new Vector2(500, 80)); }
-            Label(top.transform, "Sub", "KBO 2026", 28, Dim, TextAnchor.MiddleRight, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-60, 0), new Vector2(400, 60));
+            Time.timeScale = 1; AudioListener.pause = false;
+            root = (RectTransform)Canvas("Menu").transform;
+            // ── 배경: 키아트 + 왼쪽 어둡게 + 아래 비네트 ──
+            bgR = Rect(root, "BG", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero); Fill(bgR);
+            var bg = Img(bgR, background ? Color.white : NavyD); if (background) bg.sprite = Sprite(background);
+            var sh = Rect(root, "Shade", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero); Fill(sh); var sp = Poly(sh, Color.white); sp.horizontal = true;
+            sp.grad = new[] { new Color(0.02f, 0.04f, 0.1f, 0.96f), new Color(0.02f, 0.04f, 0.1f, 0.82f), new Color(0.02f, 0.04f, 0.1f, 0.15f), new Color(0.02f, 0.04f, 0.1f, 0.35f) }; sp.at = new[] { 0, 0.32f, 0.62f, 1 };
+            var vg = Rect(root, "Vignette", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero); Fill(vg); var vp = Poly(vg, Color.white); vp.grad = new[] { new Color(0, 0, 0, 0.7f), new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), new Color(0, 0, 0, 0.45f) }; vp.at = new[] { 0, 0.3f, 0.8f, 1 };
+            // ── 상단 로고 ──
+            var lg = Rect(root, "Logo", new Vector2(0, 1), new Vector2(0, 1), new Vector2(110, -70), new Vector2(520, 150));
+            if (logo) { var li = Img(lg, Color.white); li.sprite = Sprite(logo); li.preserveAspect = true; }
+            else
+            {
+                var t = Txt(lg, "WALK-OFF", Num, 120, Chalk, TextAnchor.MiddleLeft); t.fontStyle = FontStyle.Italic;
+                Img(Rect(lg, "Slash", new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, -6), new Vector2(380, 8)), Bulb);
+            }
+            Tween.Run(0.05f, 0.6f, k => { lg.localScale = Vector3.one * Mathf.LerpUnclamped(1.25f, 1, k); }, Tween.OutBack);
+            var ver = Txt(Rect(root, "Ver", new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 30), new Vector2(600, 30)), "KBO 2026 · 홈런왕", Body, 20, A(Chalk, 0.4f), TextAnchor.MiddleRight);
 
-            // 메인 버튼
-            main = Rect(c, "Main", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(80, -20), new Vector2(640, 620));
-            Button(main, "Play", "1대1 경기", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 0), new Vector2(620, 112), () => Open(false), 52);
-            Button(main, "Practice", "타격 연습", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -140), new Vector2(620, 112), () => Open(true), 52);
-            Button(main, "Derby", "홈런 더비", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -280), new Vector2(620, 112), () => { MatchSetup.mode = "derby"; MatchSetup.practice = false; Go(); }, 52);
-            Button(main, "Quit", "종료", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -420), new Vector2(620, 112), Application.Quit, 52);
+            BuildMain(); BuildSetup(); BuildDesc();
+            ShowMain(true);
+            // 점검용(캡처): PlayerPrefs hk_menutest 1 = 매치업 화면 열기, 2 = 매치업 후 경기 시작 전환
+            int mt = PlayerPrefs.GetInt("hk_menutest", 0);
+            if (mt >= 1) Tween.Run(1.2f, 0.01f, _ => { }, null, () => Pick(0));
+            if (mt >= 2) Tween.Run(3.5f, 0.01f, _ => { }, null, Go);
+        }
 
-            // 경기 설정
-            setup = Rect(c, "Setup", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(80, -20), new Vector2(760, 700));
-            Label(setup, "H", "경기 설정", 44, Gold, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), Vector2.zero, new Vector2(700, 70));
-            myT = Row(setup, "내 팀", -100, () => Club(ref MatchSetup.myClub, -1), () => Club(ref MatchSetup.myClub, 1));
-            cpuT = Row(setup, "상대 팀", -210, () => Club(ref MatchSetup.cpuClub, -1), () => Club(ref MatchSetup.cpuClub, 1));
-            ruleT = Row(setup, "규칙", -320, ToggleRule, ToggleRule);
-            innT = Row(setup, "이닝", -430, () => Inn(-1), () => Inn(1));
-            Button(setup, "Start", "경기 시작", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -560), new Vector2(360, 100), Go, 44);
-            Button(setup, "Back", "뒤로", new Vector2(0, 1), new Vector2(0, 1), new Vector2(390, -560), new Vector2(260, 100), () => { setup.gameObject.SetActive(false); main.gameObject.SetActive(true); }, 40);
+        // ═════════ 메인 메뉴 ═════════
+        void BuildMain()
+        {
+            main = Rect(root, "Main", new Vector2(0, 1), new Vector2(0, 1), new Vector2(110, -300), new Vector2(900, 700));
+            for (int i = 0; i < MENU.Length; i++)
+            {
+                int k = i; var (kick, title, d) = MENU[i];
+                var it = Rect(main, title, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -i * 118), new Vector2(760, 116));
+                var hl = Rect(it, "HL", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(-30, -6), new Vector2(0, 92)); var hp = Poly(hl, Bulb, 30, 0, 30, 0);
+                var kt = Txt(Rect(it, "K", new Vector2(0, 1), new Vector2(0, 1), new Vector2(4, -2), new Vector2(700, 30)), kick, Num, 26, Bulb, TextAnchor.MiddleLeft); kt.fontStyle = FontStyle.Italic;
+                var tt = Txt(Rect(it, "T", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -26), new Vector2(760, 86)), title, Black, 66, Chalk, TextAnchor.MiddleLeft);
+                var hit = Img(it, new Color(0, 0, 0, 0)); hit.raycastTarget = true;
+                var mi = it.gameObject.AddComponent<HoverHit>();
+                mi.onEnter = () => { Sfx.Play("ui_hover", 0.35f, 0); Desc(kick, d); Tween.Run(0, 0.22f, u => { hl.sizeDelta = new Vector2(Mathf.Lerp(hl.sizeDelta.x, 640, u), 92); tt.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(0, 34, u), -26); kt.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(4, 38, u), -2); }, Tween.OutExpo, null, hl); tt.color = Ink; kt.color = Ink; };
+                mi.onExit = () => { Tween.Run(0, 0.2f, u => { hl.sizeDelta = new Vector2(Mathf.Lerp(hl.sizeDelta.x, 0, u), 92); tt.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(34, 0, u), -26); kt.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(38, 4, u), -2); }, Tween.OutCubic, null, hl); tt.color = Chalk; kt.color = Bulb; };
+                mi.onClick = () => { Sfx.Play("ui_select", 0.6f, 0); Pick(k); };
+                items.Add(it);
+            }
+        }
+        void BuildDesc()
+        {
+            descR = Rect(root, "Desc", new Vector2(0, 0), new Vector2(0, 0), new Vector2(110, 90), new Vector2(760, 90));
+            Img(Rect(descR, "bar", new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(6, 70)), Bulb);
+            descK = Txt(Rect(descR, "K", new Vector2(0, 1), new Vector2(0, 1), new Vector2(26, -6), new Vector2(700, 28)), "", Num, 24, Bulb, TextAnchor.MiddleLeft); descK.fontStyle = FontStyle.Italic;
+            descT = Txt(Rect(descR, "T", new Vector2(0, 1), new Vector2(0, 1), new Vector2(26, -38), new Vector2(700, 40)), "", Body, 26, A(Chalk, 0.85f), TextAnchor.MiddleLeft);
+            Desc(MENU[0].k, MENU[0].d);
+        }
+        void Desc(string k, string d) { descK.text = k; descT.text = d; Tween.Run(0, 0.25f, u => descT.color = A(Chalk, 0.85f * u)); }
+        void Pick(int i)
+        {
+            if (i == 4) { Application.Quit(); return; }
+            if (i == 3) { SettingsPanel.Open(root); return; }
+            if (i == 2) { MatchSetup.mode = "derby"; MatchSetup.practice = false; Go(); return; }
+            practice = i == 1; MatchSetup.practice = practice; MatchSetup.mode = practice ? "practice" : "game"; ShowSetup();
+        }
+        void ShowMain(bool first)
+        {
+            inSetup = false; main.gameObject.SetActive(true); descR.gameObject.SetActive(true);
+            for (int i = 0; i < items.Count; i++) { var g = CG(items[i]); Tween.SlideIn(items[i], new Vector2(-260, 0), (first ? 0.35f : 0.05f) + i * 0.07f, 0.55f, g); }
+            if (!first) HideSetup();
+        }
+
+        // ═════════ 매치업 ═════════
+        void BuildSetup()
+        {
+            setup = Rect(root, "Setup", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero); Fill(setup);
+            var hd = Txt(Rect(setup, "H", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -200), new Vector2(1200, 50)), "MATCHUP", Num, 44, Bulb, TextAnchor.MiddleCenter); hd.fontStyle = FontStyle.Italic;
+            for (int s = 0; s < 2; s++)
+            {
+                int side = s; float x = s == 0 ? -430 : 430;
+                var p = teamPanel[s] = Rect(setup, s == 0 ? "Me" : "Cpu", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, 40), new Vector2(680, 470));
+                teamBg[s] = Poly(p, Color.white, s == 0 ? 0 : 60, s == 0 ? 60 : 0, s == 0 ? 0 : 0, s == 0 ? 0 : 60); teamBg[s].grad = new[] { Color.black, Color.white };
+                var tag = Txt(Rect(p, "Tag", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -26), new Vector2(600, 34)), s == 0 ? "내 구단 · 원정" : "상대 구단 · 홈", Black, 24, A(Chalk, 0.8f), TextAnchor.MiddleCenter);
+                teamEm[s] = Emblem.Make(p, 0, 230); teamEm[s].anchorMin = teamEm[s].anchorMax = new Vector2(0.5f, 1); teamEm[s].pivot = new Vector2(0.5f, 1); teamEm[s].anchoredPosition = new Vector2(0, -70);
+                teamName[s] = Txt(Rect(p, "N", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 92), new Vector2(680, 90)), "", Disp, 70, Color.white, TextAnchor.MiddleCenter);
+                var nsh = teamName[s].gameObject.AddComponent<UnityEngine.UI.Shadow>(); nsh.effectColor = new Color(0, 0, 0, 0.5f); nsh.effectDistance = new Vector2(0, -5);
+                teamCity[s] = Txt(Rect(p, "C", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 46), new Vector2(680, 40)), "", Num, 30, A(Chalk, 0.85f), TextAnchor.MiddleCenter); teamCity[s].fontStyle = FontStyle.Italic;
+                Arrow(p, "◀", new Vector2(0, 0.5f), new Vector2(60, 40), () => ChangeClub(side, -1));
+                Arrow(p, "▶", new Vector2(1, 0.5f), new Vector2(-60, 40), () => ChangeClub(side, 1));
+            }
+            vs = Rect(setup, "VS", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 40), new Vector2(260, 200));
+            var vt = Txt(vs, "VS", Num, 150, Chalk, TextAnchor.MiddleCenter); vt.fontStyle = FontStyle.Italic; var vsh = vt.gameObject.AddComponent<UnityEngine.UI.Shadow>(); vsh.effectColor = new Color(0, 0, 0, 0.6f); vsh.effectDistance = new Vector2(0, -8);
+            // 옵션 칩
+            ruleV = Chip(new Vector2(-250, -290), "규칙", () => { MatchSetup.rules = MatchSetup.rules == "casual" ? "real" : "casual"; Refresh(); });
+            innV = Chip(new Vector2(250, -290), "이닝", () => { int[] o = { 1, 3, 5, 9 }; int i = System.Array.IndexOf(o, MatchSetup.innings); MatchSetup.innings = o[((i < 0 ? 1 : i) + 1) % o.Length]; Refresh(); });
+            // 버튼
+            BigButton(new Vector2(0, -420), "PLAY BALL", true, Go);
+            BigButton(new Vector2(-560, -420), "뒤로  Esc", false, () => ShowMain(false), 300);
             setup.gameObject.SetActive(false);
-            Refresh();
         }
-        Text Row(Transform p, string name, float y, System.Action prev, System.Action next)
+        void Arrow(RectTransform p, string s, Vector2 anchor, Vector2 pos, System.Action f)
         {
-            Label(p, name, name, 34, Dim, TextAnchor.MiddleLeft, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, y), new Vector2(200, 80), FontStyle.Normal);
-            var box = Box(p, name + "Box", new Vector2(0, 1), new Vector2(0, 1), new Vector2(200, y), new Vector2(460, 80), Navy).transform;
-            var t = Label(box, "V", "", 38, White, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(340, 80));
-            Arrow(box, "◀", new Vector2(0, 0.5f), new Vector2(0, 0.5f), prev); Arrow(box, "▶", new Vector2(1, 0.5f), new Vector2(1, 0.5f), next);
-            return t;
+            var r = Rect(p, s, anchor, new Vector2(0.5f, 0.5f), pos, new Vector2(80, 120)); var i = Img(r, new Color(0, 0, 0, 0.25f), Round); i.raycastTarget = true;
+            var t = Txt(Rect(r, "t", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(80, 120)), s, Black, 40, Chalk, TextAnchor.MiddleCenter);
+            var mi = r.gameObject.AddComponent<HoverHit>(); mi.onEnter = () => { i.color = new Color(1, 1, 1, 0.25f); }; mi.onExit = () => { i.color = new Color(0, 0, 0, 0.25f); };
+            mi.onClick = () => { Sfx.Play("ui_toggle", 0.5f, 0); f(); Tween.Pop(r, 0.8f, 0.25f); };
         }
-        void Arrow(Transform p, string s, Vector2 a, Vector2 pv, System.Action f)
+        Text Chip(Vector2 pos, string label, System.Action f)
         {
-            var i = Box(p, s, a, pv, Vector2.zero, new Vector2(64, 80), new Color(1, 1, 1, 0.06f)); var b = i.gameObject.AddComponent<UnityEngine.UI.Button>();
-            b.onClick.AddListener(() => { Sfx.Play("ui_toggle", 0.5f, 0); f(); Refresh(); });
-            Label(i.transform, "T", s, 30, Gold, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64, 80));
+            var r = Rect(setup, label, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(440, 74)); var bg = Poly(r, Panel, 18, 0, 18, 0); var img = r.GetComponent<Image>(); img.raycastTarget = true;
+            Txt(Rect(r, "L", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(40, 0), new Vector2(120, 74)), label, Body, 26, Steel, TextAnchor.MiddleLeft);
+            var v = Txt(Rect(r, "V", new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-40, 0), new Vector2(300, 74)), "", Black, 32, Chalk, TextAnchor.MiddleRight);
+            var mi = r.gameObject.AddComponent<HoverHit>(); mi.onEnter = () => { img.color = Ink3; Sfx.Play("ui_hover", 0.3f, 0); }; mi.onExit = () => { img.color = Panel; };
+            mi.onClick = () => { Sfx.Play("ui_toggle", 0.5f, 0); f(); Tween.Pop(v.transform, 1.2f, 0.25f); };
+            return v;
         }
-        void Club(ref int v, int d) { int n = Clubs.N; do v = (v + d + n) % n; while (MatchSetup.myClub == MatchSetup.cpuClub); }
-        void ToggleRule() => MatchSetup.rules = MatchSetup.rules == "casual" ? "real" : "casual";
-        void Inn(int d) { int[] o = { 1, 3, 5, 9 }; int i = System.Array.IndexOf(o, MatchSetup.innings); MatchSetup.innings = o[Mathf.Clamp((i < 0 ? 1 : i) + d, 0, o.Length - 1)]; }
+        void BigButton(Vector2 pos, string label, bool go, System.Action f, float w = 560)
+        {
+            var r = Rect(setup, label, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, new Vector2(w, 100)); Poly(r, go ? Bulb : Panel, 26, 0, 26, 0); var img = r.GetComponent<Image>(); img.raycastTarget = true;
+            var t = Txt(Rect(r, "t", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(w, 100)), label, go ? Num : Black, go ? 58 : 32, go ? Ink : Chalk, TextAnchor.MiddleCenter); if (go) t.fontStyle = FontStyle.Italic;
+            var mi = r.gameObject.AddComponent<HoverHit>();
+            mi.onEnter = () => { Sfx.Play("ui_hover", 0.35f, 0); Tween.Run(0, 0.2f, u => r.localScale = Vector3.one * Mathf.Lerp(1, 1.06f, u), Tween.OutBack, null, r); if (!go) img.color = Ink3; };
+            mi.onExit = () => { Tween.Run(0, 0.2f, u => r.localScale = Vector3.one * Mathf.Lerp(1.06f, 1, u), Tween.OutCubic, null, r); if (!go) img.color = Panel; };
+            mi.onClick = () => { Sfx.Play("ui_select", 0.7f, 0); f(); };
+        }
+        void ChangeClub(int side, int d)
+        {
+            int n = Clubs.N; if (side == 0) { do MatchSetup.myClub = (MatchSetup.myClub + d + n) % n; while (MatchSetup.myClub == MatchSetup.cpuClub); }
+            else { do MatchSetup.cpuClub = (MatchSetup.cpuClub + d + n) % n; while (MatchSetup.myClub == MatchSetup.cpuClub); }
+            Refresh(); var e = teamEm[side]; Tween.Run(0, 0.35f, u => e.localScale = Vector3.one * Mathf.LerpUnclamped(0.6f, 1, u), Tween.OutBack, null, e);
+        }
         void Refresh()
         {
-            if (myT == null) return;
-            myT.text = Clubs.clubOf(MatchSetup.myClub).name; myT.color = White;
-            cpuT.text = Clubs.clubOf(MatchSetup.cpuClub).name;
-            ruleT.text = MatchSetup.rules == "casual" ? "캐주얼" : "리얼 (ABS)";
-            innT.text = practice ? "—" : $"{MatchSetup.innings}이닝";
+            int[] c = { MatchSetup.myClub, MatchSetup.cpuClub };
+            for (int s = 0; s < 2; s++)
+            {
+                var cl = Clubs.clubOf(c[s]); Emblem.Set(teamEm[s], c[s]); teamName[s].text = cl.name; teamCity[s].text = $"{cl.city} · {cl.en}";
+                var tc = Emblem.TeamColor(c[s]); teamBg[s].grad = new[] { Color.Lerp(tc, Color.black, 0.65f), Color.Lerp(tc, Color.black, 0.1f) }; teamBg[s].SetVerticesDirty();
+            }
+            ruleV.text = MatchSetup.rules == "casual" ? "캐주얼" : "리얼 (ABS)";
+            innV.text = practice ? "—" : $"{MatchSetup.innings}이닝";
         }
-        void Open(bool pr) { practice = pr; MatchSetup.practice = pr; MatchSetup.mode = pr ? "practice" : "game"; main.gameObject.SetActive(false); setup.gameObject.SetActive(true); Refresh(); }
-        void Go() { UnityEngine.SceneManagement.SceneManager.LoadScene("Game"); }
+        void ShowSetup()
+        {
+            inSetup = true; Refresh();
+            for (int i = 0; i < items.Count; i++) { int k = i; var g = CG(items[k]); Tween.SlideOut(items[k], new Vector2(-320, 0), i * 0.04f, 0.25f, g, () => { if (inSetup) main.gameObject.SetActive(false); }); }
+            descR.gameObject.SetActive(false);
+            setup.gameObject.SetActive(true);
+            var sg = CG(setup); sg.alpha = 0; Tween.Fade(sg, 1, 0.3f, 0.15f);
+            Tween.SlideIn(teamPanel[0], new Vector2(-700, 0), 0.15f, 0.6f); Tween.SlideIn(teamPanel[1], new Vector2(700, 0), 0.15f, 0.6f);
+            Tween.Run(0.45f, 0.5f, u => vs.localScale = Vector3.one * Mathf.LerpUnclamped(2.4f, 1, u), Tween.OutBack, null, vs);
+        }
+        void HideSetup() { var sg = CG(setup); Tween.Fade(sg, 0, 0.2f); Tween.Run(0.2f, 0.01f, _ => { if (!inSetup) setup.gameObject.SetActive(false); }); }
+
+        static CanvasGroup CG(RectTransform r) => r.TryGetComponent<CanvasGroup>(out var g) ? g : r.gameObject.AddComponent<CanvasGroup>();
+        void Update()
+        {
+            // 배경 천천히 줌 (켄 번스)
+            float z = 1.04f + 0.04f * Mathf.Sin(Time.unscaledTime * 0.05f); bgR.localScale = Vector3.one * z; bgR.anchoredPosition = new Vector2(Mathf.Sin(Time.unscaledTime * 0.03f) * 20, 0);
+            if (inSetup && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) ShowMain(false);
+        }
+
+        void Go()
+        {
+            int a = MatchSetup.myClub, h = MatchSetup.cpuClub; var ca = Clubs.clubOf(a); var ch = Clubs.clubOf(h);
+            string sub = MatchSetup.mode == "derby" ? "아웃 10개 전에 최대한 많이" : MatchSetup.practice ? "마음껏 치기" : $"{ca.name}  vs  {ch.name}";
+            string title = MatchSetup.mode == "derby" ? "HOME RUN DERBY" : MatchSetup.practice ? "BATTING PRACTICE" : "PLAY BALL";
+            Stinger.Load("Game", "KBO 2026 · 잠실", title, sub, Color.Lerp(Emblem.TeamColor(h), Color.black, 0.35f), Ink, Emblem.TeamColor(a));
+        }
     }
 }
