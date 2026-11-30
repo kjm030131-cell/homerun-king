@@ -107,10 +107,10 @@ namespace HomerunKing.EditorTools
 
         static Animator Player(string fbx, AnimatorController ac, Vector3 pos, float rotY, string name)
         {
-            var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{Anim}/{fbx}.fbx");
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{Gen}/Player.prefab") ?? AssetDatabase.LoadAssetAtPath<GameObject>($"{Anim}/{fbx}.fbx"); // 웹판 유니폼 선수 모델(휴머노이드) 우선
             var g = (GameObject)PrefabUtility.InstantiatePrefab(model);
             g.name = name; g.transform.position = pos; g.transform.rotation = Quaternion.Euler(0, rotY, 0);
-            var a = g.GetComponent<Animator>() ?? g.AddComponent<Animator>();
+            if (!g.TryGetComponent<Animator>(out var a)) a = g.AddComponent<Animator>();
             a.runtimeAnimatorController = ac; a.applyRootMotion = false;
             return a;
         }
@@ -121,46 +121,15 @@ namespace HomerunKing.EditorTools
             ImportAnimations();
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // 조명: 낮 경기 햇빛 + 하늘색 환경광
-            var sun = new GameObject("Sun").AddComponent<Light>();
-            sun.type = LightType.Directional; sun.intensity = 1.6f; sun.shadows = LightShadows.Soft; sun.color = new Color(1f, 0.96f, 0.9f);
-            sun.transform.rotation = Quaternion.Euler(48, 150, 0);
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.88f); RenderSettings.ambientEquatorColor = new Color(0.5f, 0.55f, 0.5f); RenderSettings.ambientGroundColor = new Color(0.25f, 0.3f, 0.2f);
-
-            // 경기장
-            var field = new GameObject("Field").transform;
-            var grass = Mat("Grass", new Color(0.22f, 0.5f, 0.2f), 0.05f);
-            var grass2 = Mat("GrassInfield", new Color(0.26f, 0.56f, 0.22f), 0.05f);
-            var dirt = Mat("Dirt", new Color(0.62f, 0.42f, 0.27f), 0.02f);
+            // 경기장: 웹 에셋으로 잠실 구장 (StadiumBuilder)
+            var field = new GameObject("Stadium").transform;
+            StadiumBuilder.Build(field, night: true);
             var white = Mat("Chalk", Color.white, 0.1f);
-            var wall = Mat("Wall", new Color(0.08f, 0.22f, 0.16f), 0.3f);
-            float H = Field.H;
-            Prim(PrimitiveType.Plane, "Outfield", field, new Vector3(0, 0, 60), new Vector3(28, 1, 22), grass);
-            Prim(PrimitiveType.Cylinder, "InfieldDirt", field, new Vector3(0, 0.005f, Field.Mound.z), new Vector3(Field.InfieldDirtRadius * 2, 0.005f, Field.InfieldDirtRadius * 2), dirt);
-            Prim(PrimitiveType.Cube, "InfieldGrass", field, new Vector3(0, 0.012f, H), new Vector3(Field.BaseDistance - 2.2f, 0.01f, Field.BaseDistance - 2.2f), grass2, 45);
-            Prim(PrimitiveType.Cylinder, "HomeCircle", field, new Vector3(0, 0.016f, 0), new Vector3(Field.HomeCircleRadius * 2, 0.004f, Field.HomeCircleRadius * 2), dirt);
-            Prim(PrimitiveType.Cylinder, "Mound", field, Field.Mound + Vector3.up * (Field.MoundHeight / 2), new Vector3(Field.MoundRadius * 2, Field.MoundHeight / 2, Field.MoundRadius * 2), dirt);
+            Prim(PrimitiveType.Cylinder, "Mound", field, Field.Mound + Vector3.up * (Field.MoundHeight / 2 - 0.02f), new Vector3(Field.MoundRadius * 2, Field.MoundHeight / 2, Field.MoundRadius * 2), StadiumBuilder.Mat("MoundTop", AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/HomerunKing/Art/Stadium/mound.jpg"), new Vector2(2, 2), 0.02f, new Color(0.85f, 0.78f, 0.74f)));
             Prim(PrimitiveType.Cube, "Rubber", field, Field.Mound + Vector3.up * (Field.MoundHeight + 0.01f), new Vector3(0.61f, 0.02f, 0.15f), white);
-            Prim(PrimitiveType.Cube, "HomePlate", field, new Vector3(0, 0.022f, 0.2f), new Vector3(0.43f, 0.01f, 0.43f), white);
+            Prim(PrimitiveType.Cube, "HomePlate", field, new Vector3(0, 0.012f, 0.2f), new Vector3(0.43f, 0.01f, 0.43f), white);
             foreach (var (n, p) in new[] { ("1B", Field.First), ("2B", Field.Second), ("3B", Field.Third) })
                 Prim(PrimitiveType.Cube, n, field, p + Vector3.up * 0.04f, new Vector3(0.38f, 0.08f, 0.38f), white, 45);
-            // 파울라인 (홈 → 폴대 100m)
-            foreach (int s in new[] { -1, 1 })
-            {
-                var dir = new Vector3(s * Mathf.Sin(Field.Foul), 0, Mathf.Cos(Field.Foul));
-                Prim(PrimitiveType.Cube, s > 0 ? "FoulLine1B" : "FoulLine3B", field, dir * 50f + Vector3.up * 0.02f, new Vector3(0.08f, 0.005f, 100f), white, s * 45f);
-            }
-            // 펜스: 1° 간격 판
-            var fence = new GameObject("Fence").transform; fence.SetParent(field);
-            for (int deg = -45; deg < 45; deg++)
-            {
-                float a0 = deg * Mathf.Deg2Rad, a1 = (deg + 1) * Mathf.Deg2Rad;
-                Vector3 p0 = new Vector3(Mathf.Sin(a0), 0, Mathf.Cos(a0)) * Field.FenceR(a0), p1 = new Vector3(Mathf.Sin(a1), 0, Mathf.Cos(a1)) * Field.FenceR(a1);
-                var mid = (p0 + p1) / 2; float len = Vector3.Distance(p0, p1);
-                var seg = Prim(PrimitiveType.Cube, $"F{deg}", fence, mid + Vector3.up * Field.WallHeight / 2, new Vector3(len + 0.05f, Field.WallHeight, 0.3f), wall);
-                seg.transform.rotation = Quaternion.LookRotation(p1 - p0) * Quaternion.Euler(0, 90, 0);
-            }
 
             // 선수
             var cPitch = Controller("Pitcher", "Breathing_Idle", "Pitch", "Baseball_Pitching_1");
@@ -171,6 +140,9 @@ namespace HomerunKing.EditorTools
             var batter = Player("Baseball_Idle", cBat, new Vector3(-0.95f, 0, 0.25f), 90, "Batter");
             var catcher = Player("Baseball_Catcher", cCatch, new Vector3(0, 0, -1.1f), 0, "Catcher");
             var umpire = Player("Baseball_Umpire", cUmp, new Vector3(0.15f, 0, -2.0f), 0, "Umpire");
+            // 역할별 장비 + 팀 유니폼 (홈 = 수비: 흰 유니폼, 원정 = 타격: 팀 색) — 런타임에 다시 적용(텍스처는 씬에 저장 안 함)
+            void Look(Animator a, View.Role r, string side) { var rig = a.GetComponent<View.PlayerRig>(); if (rig == null) return; rig.SetRole(r); var lk = a.gameObject.AddComponent<View.RigLook>(); lk.role = r; lk.side = side; }
+            Look(pitcher, View.Role.Pitcher, "home"); Look(batter, View.Role.Batter, "away"); Look(catcher, View.Role.Catcher, "home"); Look(umpire, View.Role.Umpire, "ump");
 
             // 공 · 타격 커서
             var ball = Prim(PrimitiveType.Sphere, "Ball", null, Pitches.Release, Vector3.one * 0.074f, Mat("Ball", new Color(0.97f, 0.97f, 0.95f), 0.4f));
@@ -190,7 +162,8 @@ namespace HomerunKing.EditorTools
             var camGo = new GameObject("Main Camera"); camGo.tag = "MainCamera";
             var cam = camGo.AddComponent<Camera>(); camGo.AddComponent<AudioListener>();
             cam.fieldOfView = 38; cam.nearClipPlane = 0.05f; cam.farClipPlane = 600;
-            cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = new Color(0.55f, 0.72f, 0.92f);
+            cam.clearFlags = CameraClearFlags.Skybox;
+            var camData = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>(); camData.renderPostProcessing = true; camData.antialiasing = UnityEngine.Rendering.Universal.AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             // 포수 시점: 포수·주심은 타격 카메라에서 숨김(레이어 31), 그림자는 유지
             const int HiddenLayer = 31;
             foreach (var t in catcher.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = HiddenLayer;
