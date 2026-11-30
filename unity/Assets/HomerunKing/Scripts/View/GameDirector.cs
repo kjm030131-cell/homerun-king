@@ -137,6 +137,7 @@ namespace HomerunKing.View
                 if (G.now - f.dv < 0.9) Anim(r, "Dive", 0.05f);
             }
             lastTeamFielding = G.fieldTeam;
+            foreach (var r in fv) if (r.gameObject.activeSelf) Pace(r);
             // 주자
             var al = G.alive();
             for (int i = 0; i < rv.Count; i++)
@@ -147,7 +148,7 @@ namespace HomerunKing.View
                 var mv = p - prev; mv.y = 0;
                 if (mv.sqrMagnitude > 1e-6f) r.transform.rotation = Quaternion.Slerp(r.transform.rotation, Quaternion.LookRotation(mv), 0.3f);
                 if (!cur.ContainsKey(r) || r.role != Role.Runner) { r.SetRole(Role.Runner); Uniformize(r, G.batTeam); }
-                Anim(r, rn.slide != 0 && G.now - rn.slide < 1 ? "Slide" : mv.magnitude > 0.02f ? "Sprint" : "Lead");
+                Anim(r, rn.slide != 0 && G.now - rn.slide < 1 ? "Slide" : mv.magnitude > 0.02f ? "Sprint" : "Lead"); Pace(r);
             }
             // 타자 (타석)
             bool atBat = G.batter != null && (G.phase == "pitch" || G.phase == "pitching" || (G.phase == "result" && G.play == null && G.ball == null));
@@ -156,7 +157,7 @@ namespace HomerunKing.View
             {
                 int h = G.batter != null ? G.batter.h : 1;
                 bat.transform.position = new Vector3(h == 1 ? -0.95f : 0.95f, 0, 0.25f); bat.transform.rotation = Quaternion.Euler(0, h == 1 ? 90 : -90, 0);
-                bat.transform.localScale = new Vector3(h == 1 ? 1 : -1, 1, 1);
+                bat.transform.localScale = new Vector3(h == 1 ? -1 : 1, 1, 1); // Mixamo 타격 클립은 좌타 → 우타는 거울
                 if (bat.role != Role.Batter) { bat.SetRole(Role.Batter); Uniformize(bat, G.batTeam); cur.Remove(bat); }
                 var p = G.pitch;
                 if (p != null && p.swung && p.swingAt != null && swingAnimPid != p.id)
@@ -177,10 +178,27 @@ namespace HomerunKing.View
             else if (G.ball != null && G.ball.state != "dead") bp = U(G.ball.x, G.ball.y, G.ball.z);
             ball.position = bp;
             pciRoot.gameObject.SetActive(myBat && (G.phase == "pitch" || G.phase == "pitching"));
+            Zone(G.mode == "game" ? (G.phase == "pitch" || G.phase == "pitching") : (G.phase == "pitch" || G.phase == "pitching"));
             pciRoot.position = new Vector3(cursor.x, cursor.y, 0.0f);
             UpdateCamera();
         }
         float pitchStartAt; bool pendingPitchAnim;
+        Transform zone; LineRenderer zl;
+        void Zone(bool on)
+        {
+            if (zone == null) { zone = new GameObject("StrikeZone").transform; zl = zone.gameObject.AddComponent<LineRenderer>(); zl.loop = true; zl.positionCount = 4; zl.widthMultiplier = 0.008f; zl.useWorldSpace = true;
+                zl.material = new Material(Shader.Find("Sprites/Default")); zl.startColor = zl.endColor = new Color(1, 1, 1, 0.75f); zl.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
+            zone.gameObject.SetActive(on); if (!on) return;
+            var z = G.zoneNow(); float x0 = -(float)z.x1, x1 = -(float)z.x0, y0 = (float)z.y0, y1 = (float)z.y1;
+            zl.SetPositions(new[] { new Vector3(x0, y0, 0.2f), new Vector3(x1, y0, 0.2f), new Vector3(x1, y1, 0.2f), new Vector3(x0, y1, 0.2f) });
+        }
+        readonly Dictionary<PlayerRig, Vector3> lastPos = new Dictionary<PlayerRig, Vector3>();
+        void Pace(PlayerRig r)
+        {
+            var p = r.transform.position; float v = lastPos.TryGetValue(r, out var q) ? (p - q).magnitude / Mathf.Max(1e-4f, Time.deltaTime) : 0; lastPos[r] = p;
+            var a = r.GetComponent<Animator>(); cur.TryGetValue(r, out var st);
+            a.speed = st == "Run" ? Mathf.Clamp(v / 4.2f, 0.45f, 1.2f) : st == "Sprint" ? Mathf.Clamp(v / 7.2f, 0.6f, 1.25f) : 1f;
+        }
         void Uniformize(PlayerRig r, string team)
         {
             int ci = team == "home" ? G.set.clubs[1] : G.set.clubs[0]; var cl = Clubs.clubOf(ci);
@@ -199,7 +217,7 @@ namespace HomerunKing.View
             }
             else if (!myBat && (G.phase == "pitch" || G.phase == "pitching"))
             { pos = new Vector3(0.6f, 2.6f, 25.5f); rot = Quaternion.LookRotation(new Vector3(0, 0.7f, 0) - pos); }
-            else { pos = new Vector3(0.25f, 1.5f, -3.6f); rot = Quaternion.LookRotation(new Vector3(0, 1.0f, 16f) - pos); }
+            else { float hx = G.batter != null && G.batter.h == -1 ? 1 : -1; pos = new Vector3(0.35f * hx, 1.62f, -4.2f); rot = Quaternion.LookRotation(new Vector3(0, 1.0f, 18f) - pos); }
             bool batView = myBat && G.phase != "live" && !(G.ball != null && G.ball.ghost);
             cam.cullingMask = batView ? ~(1 << 31) : ~0;
             if (!camInit) { camPos = pos; camRot = rot; camInit = true; }

@@ -83,11 +83,20 @@ namespace HomerunKing.EditorTools
                 float h0 = Mathf.Abs(a) <= FOUL ? WALLH + 0.6f : (float)S.WALL_FOUL + 0.4f;
                 var p0 = dir * r0 + Vector3.up * h0; var p1 = dir * (r0 + depth) + Vector3.up * (h0 + rise);
                 if (i > 0) u += Vector3.Distance(p0, prev) / tileU; prev = p0;
-                v.Add(p0); v.Add(p1); uv.Add(new Vector2(u, 0)); uv.Add(new Vector2(u, 1));
-                if (i > 0) { int k = v.Count - 4; tri.AddRange(new[] { k, k + 1, k + 2, k + 2, k + 1, k + 3 }); }
+                var g0 = dir * r0; var g1 = dir * (r0 + depth);
+                v.Add(g0); v.Add(p0); v.Add(p1); v.Add(g1 + Vector3.up * (h0 + rise + 6));
+                uv.Add(new Vector2(u, -0.15f)); uv.Add(new Vector2(u, 0)); uv.Add(new Vector2(u, 3)); uv.Add(new Vector2(u, 3.4f));
+                if (i > 0) { int k = v.Count - 8; for (int j = 0; j < 3; j++) { int q0 = k + j, q1 = k + j + 1, q2 = k + 4 + j, q3 = k + 4 + j + 1; tri.AddRange(new[] { q0, q1, q2, q2, q1, q3 }); } }
             }
             var m = new Mesh { indexFormat = IndexFormat.UInt32 }; m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateNormals(); m.RecalculateBounds();
             return m;
+        }
+        // 하늘 배경: 안쪽을 보는 원통에 야경 띠 (스카이박스로 감싸면 늘어져서 도시가 바닥에 붙었음)
+        static Mesh Backdrop(float R, float h, float y0)
+        {
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>(); int N = 96;
+            for (int i = 0; i <= N; i++) { float a = i / (float)N * Mathf.PI * 2; var d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a)) * R; v.Add(d + Vector3.up * y0); v.Add(d + Vector3.up * (y0 + h)); uv.Add(new Vector2(i / (float)N * 2, 0)); uv.Add(new Vector2(i / (float)N * 2, 1)); if (i > 0) { int k = v.Count - 4; tri.AddRange(new[] { k, k + 2, k + 1, k + 1, k + 2, k + 3 }); } }
+            var m = new Mesh(); m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateNormals(); m.RecalculateBounds(); return m;
         }
         // 펜스(벽) 띠: 각 구간 반지름 r(φ), 높이 h
         static Mesh Wall(float a0, float a1, System.Func<float, float> R, float h, float tileU, float y0 = 0)
@@ -137,10 +146,10 @@ namespace HomerunKing.EditorTools
             var cAway = Mat("CrowdAway", Tex($"{Art}/Stadium/crowd_away.jpg", true), Vector2.one, 0.05f, new Color(0.8f, 0.8f, 0.8f));
             var cGen = Mat("CrowdGeneral", Tex($"{Art}/Stadium/crowd_general.jpg", true), Vector2.one, 0.05f, new Color(0.75f, 0.75f, 0.75f));
             float d = Mathf.Deg2Rad;
-            MeshObj("StandsOutfield", root, SaveMesh(Stands(-FOUL - 2 * d, FOUL + 2 * d, 14, 26, 18), "StandsOF"), cGen);
-            MeshObj("StandsHome1B", root, SaveMesh(Stands(FOUL + 2 * d, 172 * d, 24, 34, 16), "Stands1B"), cHome);   // 1루 쪽 = 홈 응원석
-            MeshObj("StandsAway3B", root, SaveMesh(Stands(-172 * d, -FOUL - 2 * d, 24, 34, 16), "Stands3B"), cAway);
-            MeshObj("StandsBack", root, SaveMesh(Stands(172 * d, 188 * d, 22, 30, 16), "StandsBack"), cGen);
+            MeshObj("StandsOutfield", root, SaveMesh(Stands(-FOUL - 4 * d, FOUL + 4 * d, 14, 26, 9), "StandsOF"), cGen);
+            MeshObj("StandsHome1B", root, SaveMesh(Stands(FOUL - 1 * d, 174 * d, 22, 34, 9), "Stands1B"), cHome);   // 1루 쪽 = 홈 응원석
+            MeshObj("StandsAway3B", root, SaveMesh(Stands(-174 * d, -FOUL + 1 * d, 22, 34, 9), "Stands3B"), cAway);
+            MeshObj("StandsBack", root, SaveMesh(Stands(172 * d, 188 * d, 22, 34, 9), "StandsBack"), cGen);
             // 지붕 그림자 대신 관중석 위 차양 띠 (내야)
             var roof = Mat("Roof", null, Vector2.one, 0.2f, new Color(0.12f, 0.13f, 0.15f));
             foreach (var (n, a0, a1) in new[] { ("Roof1B", FOUL + 6 * d, 168 * d), ("Roof3B", -168 * d, -FOUL - 6 * d) })
@@ -148,14 +157,17 @@ namespace HomerunKing.EditorTools
 
             // ── 하늘 · 조명 ──
             var skyTex = Tex($"{Art}/Stadium/{(night ? "sky_night" : "sky_day")}.jpg", false, 4096);
-            var sky = new Material(Shader.Find("Skybox/Panoramic")); sky.SetTexture("_MainTex", skyTex); sky.SetFloat("_Exposure", night ? 0.9f : 1.1f); sky.SetFloat("_Mapping", 1); sky.SetFloat("_ImageType", 0);
+            var sky = new Material(Shader.Find("Skybox/Procedural")); sky.SetFloat("_SunSize", 0); sky.SetFloat("_AtmosphereThickness", night ? 0.25f : 1f); sky.SetColor("_SkyTint", night ? new Color(0.12f, 0.14f, 0.22f) : new Color(0.5f, 0.6f, 0.8f)); sky.SetColor("_GroundColor", new Color(0.05f, 0.05f, 0.06f)); sky.SetFloat("_Exposure", night ? 0.35f : 1.2f);
+            var bdM = new Material(Shader.Find("Universal Render Pipeline/Unlit")); bdM.SetFloat("_Cull", 0); bdM.SetTexture("_BaseMap", skyTex); bdM.SetColor("_BaseColor", night ? new Color(0.85f, 0.85f, 0.9f) : Color.white);
+            AssetDatabase.DeleteAsset($"{Gen}/Backdrop.mat"); AssetDatabase.CreateAsset(bdM, $"{Gen}/Backdrop.mat");
+            var bd = MeshObj("SkyBackdrop", root, SaveMesh(Backdrop(420, 150, -8), "BackdropMesh"), bdM, false); bd.GetComponent<MeshRenderer>().receiveShadows = false;
             AssetDatabase.DeleteAsset($"{Gen}/Sky.mat"); AssetDatabase.CreateAsset(sky, $"{Gen}/Sky.mat");
             RenderSettings.skybox = sky;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             if (night)
             {
                 RenderSettings.ambientSkyColor = new Color(0.32f, 0.36f, 0.45f); RenderSettings.ambientEquatorColor = new Color(0.26f, 0.27f, 0.28f); RenderSettings.ambientGroundColor = new Color(0.12f, 0.14f, 0.1f);
-                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = new Color(0.06f, 0.07f, 0.1f); RenderSettings.fogStartDistance = 160; RenderSettings.fogEndDistance = 520;
+                RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = new Color(0.06f, 0.07f, 0.1f); RenderSettings.fogStartDistance = 260; RenderSettings.fogEndDistance = 1400;
             }
             else
             {
