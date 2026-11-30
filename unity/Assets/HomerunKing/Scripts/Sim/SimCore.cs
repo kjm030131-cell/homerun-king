@@ -328,7 +328,28 @@ namespace HomerunKing.Sim
             b.vx += ax * dt; b.vy += ay * dt; b.vz += az * dt;
         }
 
+        // [Unity 물리] 공 적분 서브스텝: 한 번에 최대 1/SUBSTEP_HZ 초씩 나눠 적분 → 빠른 타구(45m/s)도 한 스텝 19cm 이하.
+        // 펜스 관통·바운드 높이 오차가 사라지고, 화면 프레임률과 무관하게 같은 궤적. 웹과 비트 단위 비교(SimParityTest)할 땐 HQ=false.
+        public static bool HQ = true;
+        public const double SUBSTEP_HZ = 240;
+        static readonly IntegrateEv subEv = new IntegrateEv();
         public static IntegrateEv integrate(Ball b, double dt, bool world = true, IntegrateEv o = null)
+        {
+            int n = HQ ? (int)Math.Ceiling(dt * SUBSTEP_HZ - 1e-9) : 1;
+            if (n <= 1) return integrate1(b, dt, world, o);
+            var ev = o ?? new IntegrateEv();
+            ev.landed = ev.wall = ev.over = ev.pole = ev.fwall = false; ev.surf = null; ev.impact = 0;
+            double h = dt / n;
+            for (int i = 0; i < n; i++)
+            {
+                integrate1(b, h, world, subEv);
+                ev.landed |= subEv.landed; ev.wall |= subEv.wall; ev.over |= subEv.over; ev.pole |= subEv.pole; ev.fwall |= subEv.fwall;
+                if (subEv.surf != null) ev.surf = subEv.surf;
+                if (subEv.impact > ev.impact) ev.impact = subEv.impact;
+            }
+            return ev;
+        }
+        static IntegrateEv integrate1(Ball b, double dt, bool world, IntegrateEv o)
         {
             var ev = o ?? new IntegrateEv();
             ev.landed = ev.wall = ev.over = ev.pole = ev.fwall = false; ev.surf = null; ev.impact = 0;

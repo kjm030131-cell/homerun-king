@@ -16,6 +16,7 @@ namespace HomerunKing.EditorTools
         public static void Deterministic()
         {
             Rnd.Mulberry(12345);
+            bool hq = S.HQ; S.HQ = false; // 웹과 같은 적분(서브스텝 없음)으로 비교
             var G = new Game();
             G.applySettings(new Msg { innings = 9, rules = "real" });
             G.addPlayer("h", "host"); G.players["h"].team = "spec";
@@ -25,14 +26,16 @@ namespace HomerunKing.EditorTools
             double t = 0;
             while (G.phase != "over" && t < 7200) { G.tick(1.0 / 60); t += 1.0 / 60; foreach (var e in G.takeEvents()) sb.Append(e.e).Append('@').Append(e.at.ToString("0.00", inv)).Append('\n'); }
             sb.Append($"END {G.score[0]}-{G.score[1]} h{G.hits[0]}-{G.hits[1]} inn{G.inning}");
+            System.IO.Directory.CreateDirectory("Captures");
             System.IO.File.WriteAllText("Captures/cs_ev.txt", sb.ToString());
-            Rnd.Seed(System.Environment.TickCount);
+            Rnd.Seed(System.Environment.TickCount); S.HQ = hq;
             Debug.Log("[SimParity] 결정적 로그 저장: Captures/cs_ev.txt");
         }
 
         public static void Run(int N)
         {
             var sw = Stopwatch.StartNew();
+            bool hq = S.HQ; S.HQ = false; // 웹 분포와 비교하는 테스트 → 웹과 같은 적분
             double runs = 0, hits = 0, hr = 0, k = 0, bb = 0, pa = 0, errs = 0, sb = 0; int games = 0;
             for (int g = 0; g < N; g++)
             {
@@ -45,6 +48,7 @@ namespace HomerunKing.EditorTools
                 games++; runs += G.score[0] + G.score[1]; hits += G.hits[0] + G.hits[1]; errs += G.errs[0] + G.errs[1];
                 foreach (var s in G.stats.Values) { hr += s.hr; k += s.k; bb += s.bb; pa += s.pa; sb += s.sb; }
             }
+            S.HQ = hq;
             string pg(double v) => (v / games).ToString("0.00");
             Debug.Log($"[SimParity] {{\"games\":{games},\"runsPG\":\"{pg(runs)}\",\"hitsPG\":\"{pg(hits)}\",\"hrPG\":\"{pg(hr)}\",\"kPct\":\"{k / pa * 100:0.0}\",\"bbPct\":\"{bb / pa * 100:0.0}\",\"paPG\":\"{pg(pa)}\",\"errPG\":\"{pg(errs)}\",\"sbPG\":\"{pg(sb)}\"}} {sw.Elapsed.TotalSeconds:0.0}s");
         }
