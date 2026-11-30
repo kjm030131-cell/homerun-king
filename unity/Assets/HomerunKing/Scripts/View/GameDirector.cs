@@ -20,6 +20,11 @@ namespace HomerunKing.View
         readonly Dictionary<PlayerRig, string> cur = new Dictionary<PlayerRig, string>();
         public Vector2 cursor = new Vector2(0, 0.8f); public string pitchKey = "FB"; public float gauge = -1, gaugeT; public string lastTiming; public float lastTimingAt = -9; public double lastDtMs;
         int seenPitch = -1, swingAnimPid = -1; float camShake;
+        // 타격 시점 (웹 client/game/camera.js batCam 0~4 그대로, V 로 순환)
+        public static readonly string[] BatCamNames = { "기본 (포수 바로 뒤)", "가까이 (존 크게)", "중계 망원", "스트라이크존 정면 (가까이)", "스트라이크존 정면 (멀리)" };
+        public int batCam; public string toast; public float toastAt = -9;
+        public void Toast(string t) { toast = t; toastAt = Time.time; }
+        void Awake() { batCam = Mathf.Clamp(PlayerPrefs.GetInt("batCam", 0), 0, BatCamNames.Length - 1); }
 
         void Start()
         {
@@ -66,6 +71,7 @@ namespace HomerunKing.View
             // 커서: 홈플레이트 평면(z=0)에 마우스 레이
             var ray = cam.ScreenPointToRay(ms.position.ReadValue());
             if (Mathf.Abs(ray.direction.z) > 1e-4f) { float t = (0 - ray.origin.z) / ray.direction.z; var p = ray.origin + ray.direction * t; cursor = new Vector2(Mathf.Clamp(p.x, -0.75f, 0.75f), Mathf.Clamp(p.y, 0.1f, 1.7f)); }
+            if (myBat && kb != null && kb.vKey.wasPressedThisFrame) { batCam = (batCam + 1) % BatCamNames.Length; PlayerPrefs.SetInt("batCam", batCam); Toast("타격 시점: " + BatCamNames[batCam]); }
             if (myBat)
             {
                 bool c = ms.leftButton.wasPressedThisFrame || (kb != null && kb.spaceKey.wasPressedThisFrame), pw = ms.rightButton.wasPressedThisFrame;
@@ -156,8 +162,8 @@ namespace HomerunKing.View
             if (bat.gameObject.activeSelf)
             {
                 int h = G.batter != null ? G.batter.h : 1;
-                bat.transform.position = new Vector3(h == 1 ? -0.95f : 0.95f, 0, 0.25f); bat.transform.rotation = Quaternion.Euler(0, h == 1 ? 90 : -90, 0);
-                bat.transform.localScale = new Vector3(h == 1 ? -1 : 1, 1, 1); // Mixamo 타격 클립은 좌타 → 우타는 거울
+                bat.transform.position = BatterSetup.Pos(h); bat.transform.rotation = Quaternion.Euler(0, BatterSetup.Yaw(h), 0);
+                bat.transform.localScale = new Vector3(BatterSetup.Scale(h), 1, 1); // Mixamo 타격 클립 = 우타. 좌타는 거울
                 if (bat.role != Role.Batter) { bat.SetRole(Role.Batter); Uniformize(bat, G.batTeam); cur.Remove(bat); }
                 var p = G.pitch;
                 if (p != null && p.swung && p.swingAt != null && swingAnimPid != p.id)
@@ -178,20 +184,10 @@ namespace HomerunKing.View
             else if (G.ball != null && G.ball.state != "dead") bp = U(G.ball.x, G.ball.y, G.ball.z);
             ball.position = bp;
             pciRoot.gameObject.SetActive(myBat && (G.phase == "pitch" || G.phase == "pitching"));
-            Zone(G.mode == "game" ? (G.phase == "pitch" || G.phase == "pitching") : (G.phase == "pitch" || G.phase == "pitching"));
             pciRoot.position = new Vector3(cursor.x, cursor.y, 0.0f);
             UpdateCamera();
         }
         float pitchStartAt; bool pendingPitchAnim;
-        Transform zone; LineRenderer zl;
-        void Zone(bool on)
-        {
-            if (zone == null) { zone = new GameObject("StrikeZone").transform; zl = zone.gameObject.AddComponent<LineRenderer>(); zl.loop = true; zl.positionCount = 4; zl.widthMultiplier = 0.008f; zl.useWorldSpace = true;
-                zl.material = new Material(Shader.Find("Sprites/Default")); zl.startColor = zl.endColor = new Color(1, 1, 1, 0.75f); zl.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; }
-            zone.gameObject.SetActive(on); if (!on) return;
-            var z = G.zoneNow(); float x0 = -(float)z.x1, x1 = -(float)z.x0, y0 = (float)z.y0, y1 = (float)z.y1;
-            zl.SetPositions(new[] { new Vector3(x0, y0, 0.2f), new Vector3(x1, y0, 0.2f), new Vector3(x1, y1, 0.2f), new Vector3(x0, y1, 0.2f) });
-        }
         readonly Dictionary<PlayerRig, Vector3> lastPos = new Dictionary<PlayerRig, Vector3>();
         void Pace(PlayerRig r)
         {
@@ -205,27 +201,48 @@ namespace HomerunKing.View
             r.SetUniform(team == "home" ? PlayerRig.Home(PlayerRig.Hex(cl.c1)) : PlayerRig.Away(PlayerRig.Hex(cl.c1), PlayerRig.Hex(cl.c2)));
         }
 
-        // ── 카메라: 타격(포수 뒤) / 투구(투수 뒤) / 인플레이(높은 중계 시점이 공을 따라감) ──
-        Vector3 camPos; Quaternion camRot; bool camInit;
+        // ── 카메라 (웹 client/game/camera.js 값 그대로, 웹 x → 유니티 -x) ──
+        //  타격: batCam 0~4 / 투구: 조준 중엔 투수 머리 위 망원(존이 화면 높이 ~15%), 던질 땐 같은 줄에서 조금 뒤 / 인플레이: 홈 뒤 높은 중계
+        Vector3 camPos; Quaternion camRot; bool camInit; float camFov = 40; int lastBatCam = -1;
         void UpdateCamera()
         {
-            Vector3 pos; Quaternion rot;
+            Vector3 pos, look; float fov = 40, k = 8;
+            bool batView = myBat && G.phase != "live" && !(G.ball != null && G.ball.ghost);
             if (G.phase == "live" && G.ball != null && G.ball.batted || (G.phase == "result" && G.ball != null && G.ball.ghost))
             {
-                var b = ball.position; var look = new Vector3(b.x * 0.75f, Mathf.Max(0, b.y * 0.6f), b.z * 0.75f + 4);
-                pos = new Vector3(look.x * 0.35f, 16 + b.z * 0.05f, -24 + look.z * 0.3f); rot = Quaternion.LookRotation(look - pos);
+                var b = ball.position; look = new Vector3(b.x * 0.75f, Mathf.Max(0, b.y * 0.6f), b.z * 0.75f + 4);
+                pos = new Vector3(look.x * 0.35f, 16 + b.z * 0.05f, -24 + look.z * 0.3f); fov = 50; k = 5;
             }
             else if (!myBat && (G.phase == "pitch" || G.phase == "pitching"))
-            { pos = new Vector3(0.6f, 2.6f, 25.5f); rot = Quaternion.LookRotation(new Vector3(0, 0.7f, 0) - pos); }
-            else { float hx = G.batter != null && G.batter.h == -1 ? 1 : -1; pos = new Vector3(0.35f * hx, 1.62f, -4.2f); rot = Quaternion.LookRotation(new Vector3(0, 1.0f, 18f) - pos); }
-            bool batView = myBat && G.phase != "live" && !(G.ball != null && G.ball.ghost);
+            {
+                if (G.phase == "pitch") { pos = new Vector3(-0.5f, 3.2f, 24.6f); look = new Vector3(-0.02f, 0.8f, 0); fov = 9.5f; k = 6; }
+                else { pos = new Vector3(-0.8f, 3.9f, 28.6f); look = new Vector3(-0.06f, 0.65f, 3); fov = 19; k = 3.2f; }
+            }
+            else
+            {
+                // sd: 우타자 1 / 좌타자 -1 (웹 side()). 웹 x 에 -sd 를 곱한 값이 유니티 x
+                float sd = G.batter != null && G.batter.h == -1 ? -1 : 1;
+                var z = G.zoneNow(); float zx = -(float)(z.x0 + z.x1) / 2, zy = (float)(z.y0 + z.y1) / 2;
+                switch (batCam)
+                {
+                    case 1: pos = new Vector3(0.55f * sd, 1.66f, -3.6f); look = new Vector3(-0.7f * sd, -0.35f, 14); fov = 38; break;
+                    case 2: { float H = 1.72f; pos = new Vector3(0.32f * sd, H, -6.6f); look = new Vector3(0.08f * sd, H + (1.26f - H) * (18.6f / 6.6f), 12); fov = 25; break; }
+                    case 3: pos = new Vector3(zx, zy + 0.06f, -2.6f); look = new Vector3(zx, zy + 0.55f, 18.4f); fov = 30; break;
+                    case 4: pos = new Vector3(zx, zy + 0.32f, -6.2f); look = new Vector3(zx, zy + 0.5f, 18.4f); fov = 27; break;
+                    default: pos = new Vector3(0.18f * sd, 1.72f + 0.18f, -3.6f); look = new Vector3(-0.02f * sd, 0.0f, 8); fov = 40; break;
+                }
+                k = 8;
+            }
+            var rot = Quaternion.LookRotation(look - pos);
             cam.cullingMask = batView ? ~(1 << 31) : ~0;
-            if (!camInit) { camPos = pos; camRot = rot; camInit = true; }
-            float k = 1 - Mathf.Exp(-(G.phase == "live" ? 5f : 8f) * Time.deltaTime);
-            camPos = Vector3.Lerp(camPos, pos, k); camRot = Quaternion.Slerp(camRot, rot, k);
-            if ((camPos - pos).sqrMagnitude > 900) { camPos = pos; camRot = rot; }
+            if (batCam != lastBatCam) { lastBatCam = batCam; if (batView) camInit = false; } // V: 시점은 바로 전환(컷)
+            if (!camInit) { camPos = pos; camRot = rot; camFov = fov; camInit = true; }
+            float a = 1 - Mathf.Exp(-k * Time.deltaTime);
+            camPos = Vector3.Lerp(camPos, pos, a); camRot = Quaternion.Slerp(camRot, rot, a); camFov = Mathf.Lerp(camFov, fov, a);
+            if ((camPos - pos).sqrMagnitude > 900) { camPos = pos; camRot = rot; camFov = fov; }
             camShake = Mathf.Max(0, camShake - Time.deltaTime);
             cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * camShake * 0.06f, camRot);
+            cam.fieldOfView = camFov;
         }
     }
 }

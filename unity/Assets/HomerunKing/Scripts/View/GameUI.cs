@@ -12,11 +12,12 @@ namespace HomerunKing.View
         public GameDirector D;
         Text awayN, homeN, awayS, homeS, inn, cnt, pc, msgBig, msgSmall, batCard, pitCard, help, pitchList, overTitle, overSub;
         Image[] bases = new Image[3], bDots = new Image[3], sDots = new Image[2], oDots = new Image[2], timing = new Image[3];
-        RectTransform pitchPanel, gaugeFill, over; Image gaugeBg; CanvasGroup msgGroup; int lastMsgId = -1; float msgAt;
+        RectTransform pitchPanel, gaugeFill, over; Image gaugeBg; CanvasGroup msgGroup; int lastMsgId = -1; float msgAt; ZoneView zone; Text toast;
 
         void Start()
         {
-            var c = Canvas("HUD").transform;
+            var cv = Canvas("HUD"); var c = cv.transform;
+            zone = ZoneView.Create(cv); // 스트라이크존: HUD 맨 뒤(다른 패널 아래)
             // ── 점수판 ──
             var sb = Box(c, "Scoreboard", new Vector2(0, 1), new Vector2(0, 1), new Vector2(40, -36), new Vector2(600, 112), Navy).transform;
             Box(sb, "GoldTop", new Vector2(0.5f, 1), new Vector2(0.5f, 1), Vector2.zero, new Vector2(600, 5), Gold);
@@ -58,6 +59,8 @@ namespace HomerunKing.View
             gaugeBg = Box(c, "Gauge", new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 130), new Vector2(600, 26), NavyD);
             Box(gaugeBg.transform, "Perfect", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(600 * 0.8f / 1.15f, 0), new Vector2(600 * 0.18f / 1.15f, 26), new Color(0.2f, 0.85f, 0.4f, 0.6f));
             gaugeFill = Box(gaugeBg.transform, "Fill", new Vector2(0, 0.5f), new Vector2(0, 0.5f), Vector2.zero, new Vector2(0, 18), Gold).rectTransform;
+            toast = Label(c, "Toast", "", 30, Gold, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.8f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1200, 50));
+            toast.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.7f);
             help = Label(c, "Help", "", 22, Dim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(1400, 30), FontStyle.Normal);
             // ── 경기 종료 ──
             over = Box(c, "Over", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10, 10), new Color(0.02f, 0.04f, 0.1f, 0.82f)).rectTransform; Fill(over);
@@ -85,6 +88,11 @@ namespace HomerunKing.View
             if (G.msgId != lastMsgId) { lastMsgId = G.msgId; msgAt = Time.time; msgBig.text = G.msgBig ? G.msg : ""; msgSmall.text = G.msgBig ? "" : G.msg; if (G.msgBig) Sfx.Play("ui_cue", 0.35f, 0); }
             float age = Time.time - msgAt; msgGroup.alpha = Mathf.Clamp01(2.2f - age); msgBig.transform.localScale = Vector3.one * (1 + 0.25f * Mathf.Exp(-age * 9));
             msgSmall.color = new Color(1, 1, 1, Mathf.Clamp01(2.6f - age));
+            // 스트라이크존 (웹: 타석 1 · 투구 중 0.9 / 투수 0.85 / 그 밖 0.6)
+            bool pitchPh = G.phase == "pitch" || G.phase == "pitching" || (G.phase == "result" && G.ball == null && G.pitch != null && G.pitch.res != "hit");
+            if (pitchPh && D.cam != null) { var z = G.zoneNow(); zone.Show(D.cam, -(float)z.x1, -(float)z.x0, (float)z.y0, (float)z.y1, D.myBat ? (G.phase == "pitching" ? 1f : 0.9f) : G.pitcherCtrl() == GameDirector.ME ? 0.85f : 0.6f); }
+            else zone.Hide();
+            float tg = Time.time - D.toastAt; toast.text = tg < 2.2f ? D.toast : ""; toast.color = new Color(UIKit.Gold.r, UIKit.Gold.g, UIKit.Gold.b, Mathf.Clamp01(2.2f - tg) * 2);
             // 타이밍 바
             float ta = Time.time - D.lastTimingAt;
             for (int i = 0; i < 3; i++) { bool hit = ta < 1.4f && ((i == 0 && D.lastTiming == "EARLY") || (i == 1 && D.lastTiming == "PERFECT") || (i == 2 && D.lastTiming == "LATE")); timing[i].color = hit ? Gold : Navy; }
@@ -99,7 +107,7 @@ namespace HomerunKing.View
             pitchPanel.gameObject.SetActive(myPitch); gaugeBg.gameObject.SetActive(myPitch && D.gauge >= 0);
             if (myPitch) pitchList.text = "<b>구종</b>\n" + string.Join("\n", S.PITCH_KEYS.Select((k, i) => (k == D.pitchKey ? "<color=#d4a83a>▶ " : "   ") + $"{i + 1}  {S.PITCHES[k].name}" + (k == D.pitchKey ? "</color>" : "")));
             if (D.gauge >= 0) gaugeFill.sizeDelta = new Vector2(600 * D.gauge / 1.15f, 18);
-            help.text = D.myBat ? "마우스 = 타격 커서 · 좌클릭/Space = 정타 · 우클릭 = 강타 · B = 번트 · R = 도루"
+            help.text = D.myBat ? "마우스 = 타격 커서 · 좌클릭/Space = 정타 · 우클릭 = 강타 · B = 번트 · R = 도루 · V = 시점"
                 : myPitch ? "1~6 구종 · 마우스로 코스 · 클릭 = 게이지 시작 · 초록에서 다시 클릭 = 투구 · Q = 견제" : "수비는 자동";
             // 경기 종료
             if (G.phase == "over" && !over.gameObject.activeSelf)

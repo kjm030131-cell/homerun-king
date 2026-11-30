@@ -39,6 +39,27 @@ namespace HomerunKing.EditorTools
             AnimationMode.StopAnimationMode(); return at;
         }
 
+        // 스윙 '맞는 순간' = 배트가 투구 선(z축)에 수직이 되어 홈플레이트 쪽(+x)을 가리키는 순간 (웹 loader.js 와 같은 방법)
+        //  손 속도 최고점은 배트가 아직 포수 쪽으로 누워 있는 채찍 전 순간이라 그보다 조금 뒤. 우타자 배치(회전 0·거울 없음)로 샘플
+        static float BatContact(GameObject probe, AnimationClip c, float peak)
+        {
+            var rig = probe.GetComponent<PlayerRig>(); if (rig) rig.SetRole(Role.Batter);
+            var bat = probe.GetComponentsInChildren<Transform>(true).FirstOrDefault(t => t.name == "bat" && t.parent.name == "BatSocket");
+            if (bat == null) return peak;
+            probe.transform.SetPositionAndRotation(BatterSetup.Pos(1), Quaternion.Euler(0, BatterSetup.Yaw(1), 0)); probe.transform.localScale = new Vector3(BatterSetup.Scale(1), 1, 1);
+            AnimationMode.StartAnimationMode(); float found = -1; Vector3 prev = Vector3.zero;
+            for (float t = Mathf.Max(0, peak - 0.05f); t <= Mathf.Min(c.length, peak + 0.45f); t += 1f / 120)
+            {
+                AnimationMode.BeginSampling(); AnimationMode.SampleAnimationClip(probe, c, t); AnimationMode.EndSampling();
+                var d = bat.up; d.y = 0;
+                if (t > peak - 0.05f + 1e-4f && prev.z < 0 && d.z >= 0 && d.x > 0.2f) { found = t - (1f / 120) * (d.z / Mathf.Max(1e-5f, d.z - prev.z)); break; }
+                prev = d;
+            }
+            AnimationMode.StopAnimationMode();
+            Debug.Log($"[Game] 스윙 손 속도 최고 {peak:0.000}s → 배트 수직(컨택) {(found < 0 ? "못 찾음" : found.ToString("0.000") + "s")}");
+            return found < 0 ? peak : found;
+        }
+
         [MenuItem("HomerunKing/3. 메뉴 + 1대1 경기 씬 만들기")]
         public static void Build()
         {
@@ -47,7 +68,7 @@ namespace HomerunKing.EditorTools
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{Gen}/Player.prefab") ?? ArtTools.BuildPlayerPrefab();
             var ac = BuildController();
             var probe = (GameObject)Object.Instantiate(prefab);
-            float rel = PeakHand(probe, Clip("Baseball_Pitching_1"), 0.35f), hit = PeakHand(probe, Clip("Baseball_Hit"), 0.15f);
+            float rel = PeakHand(probe, Clip("Baseball_Pitching_1"), 0.35f), hit = BatContact(probe, Clip("Baseball_Hit"), PeakHand(probe, Clip("Baseball_Hit"), 0.15f));
             Object.DestroyImmediate(probe);
             Debug.Log($"[Game] 투구 릴리스 {rel:0.00}s · 스윙 임팩트 {hit:0.00}s");
             var sfxClips = AssetDatabase.FindAssets("t:AudioClip", new[] { "Assets/HomerunKing/Art/SFX" }).Select(g => AssetDatabase.LoadAssetAtPath<AudioClip>(AssetDatabase.GUIDToAssetPath(g))).ToArray();
