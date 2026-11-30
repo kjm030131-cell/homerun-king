@@ -1,0 +1,24 @@
+# Unity
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/Captures/
+*.csproj
+*.sln
+*.pidb
+*.userprefs
+.vs/
+.idea/
+.DS_Store
+# 빌더가 재생성하는 산출물 (FBX는 ../assets-src/mixamo 에서 자동 복사)
+/Assets/HomerunKing/Animations/
+/Assets/HomerunKing/Animations.meta
+/Assets/HomerunKing/Generated/
+/Assets/HomerunKing/Generated.meta
+/Assets/HomerunKing/Scenes/
+/Assets/HomerunKing/Scenes.meta

@@ -6,6 +6,22 @@
 - 기술: three.js 0.160 클라이언트 + Cloudflare Workers / Durable Objects 서버(서버 권위 시뮬레이션)
 - **개발을 이어서 하는 사람(다른 Claude 포함)은 [`HANDOFF.md`](HANDOFF.md)부터 읽을 것.** 규칙·구조·수치·다음 할 일이 다 있다.
 
+## 포트폴리오 요약
+
+| | 웹판 | Unity판 (진행 중) |
+|---|---|---|
+| 엔진 | three.js 0.160 직접 구현 | Unity 6 URP |
+| 서버 | Cloudflare Workers + Durable Objects, 서버 권위 시뮬레이션 | 웹 구조 계승 예정 |
+| 핵심 | 공기역학 타구 물리, 9인 수비·주루 AI, 실시간 멀티, 웹캠 모션 타격 | 동일 로직 C# 이식 + 엔진 렌더링 |
+
+- **물리**: 항력계수·마그누스·스핀 감쇠·바람을 적분하는 타구/투구 모델, 실제 구장 치수(베이스 27.43m, 펜스 100–125m)
+- **AI**: 낙구 예측 기반 수비 이동, 중계·백업 플레이, 주자 판단(태그업·추가 진루)
+- **네트워크**: Durable Object 방 단위 서버 권위, 클라 예측·보간
+- **모션 타격**: 웹캠 포즈 추정 → OneEuro 필터 → 스윙 타이밍 판정
+- **Unity 이식**: [`unity/`](unity/README.md) — 절차적 씬 빌더, Humanoid 리타깃, C# 물리 포트
+
+![Unity 타격 화면](unity/docs/unity-batting.jpg)
+
 ## 개발 흐름
 
 ```bash
