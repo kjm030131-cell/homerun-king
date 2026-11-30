@@ -53,7 +53,7 @@ namespace HomerunKing.View
         }
         void Arrow(Transform p, string s, Vector2 a, Vector2 pv, System.Action f)
         {
-            var i = Box(p, s, a, pv, Vector2.zero, new Vector2(64, 80), new Color(1, 1, 1, 0.06f)); var b = i.gameObject.AddComponent<UnityEngine.UI.Button>();
+            var i = Box(p, s, a, pv, Vector2.zero, new Vector2(64, 80), new Color(1, 1, 1, 0.06f)); i.raycastTarget = true; var b = i.gameObject.AddComponent<UnityEngine.UI.Button>();
             b.onClick.AddListener(() => { Sfx.Play("ui_toggle", 0.5f, 0); f(); Refresh(); });
             Label(i.transform, "T", s, 30, Gold, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(64, 80));
         }
