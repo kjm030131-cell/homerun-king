@@ -27,13 +27,13 @@ namespace HomerunKing.View
             zone = ZoneView.Create(cv);
             BuildPci(); BuildBug(); BuildMatchup(); BuildRole(); BuildCoach(); BuildCue(); BuildPtype(); BuildChal();
             BuildSwa(); BuildHitInfo(); BuildPitchBar(); BuildGauge(); BuildMinimap(); BuildAbs(); BuildBunt();
-            BuildHint(); BuildCast(); BuildWalkup(); BuildInnCard(); BuildHrCard(); BuildBanner(); BuildFb(); BuildToast(); BuildAbsRev(); BuildOver(); BuildPause();
+            BuildHint(); BuildCast(); BuildWalkup(); BuildInnCard(); BuildHrCard(); BuildBanner(); BuildFb(); BuildToast(); BuildAbsRev(); BuildOver(); BuildPause(); BuildImpact();
             muG = mu.gameObject.AddComponent<CanvasGroup>(); muG.blocksRaycasts = false; roleG = roleBg.gameObject.AddComponent<CanvasGroup>(); roleG.blocksRaycasts = false;
             // 화면이 열리면(메뉴 전환이 걷힌 뒤) 점수판·매치업·역할이 차례로 밀려 들어옴
             Tween.SlideIn(bug, new Vector2(-560, 0), 0.9f, 0.6f, bugG); Tween.SlideIn(mu, new Vector2(-420, 0), 1.05f, 0.6f, muG); Tween.SlideIn(roleBg.rectTransform, new Vector2(320, 0), 1.0f, 0.6f, roleG);
-            if (D != null) { D.onEvent += OnEv; D.onSwing += OnSwing; D.onPitchSent += OnPitchSent; D.onFeedback += Feedback; }
+            if (D != null) { D.onImpact += Impact; D.onEvent += OnEv; D.onSwing += OnSwing; D.onPitchSent += OnPitchSent; D.onFeedback += Feedback; }
         }
-        void OnDestroy() { if (D != null) { D.onEvent -= OnEv; D.onSwing -= OnSwing; D.onPitchSent -= OnPitchSent; D.onFeedback -= Feedback; } }
+        void OnDestroy() { if (D != null) { D.onImpact -= Impact; D.onEvent -= OnEv; D.onSwing -= OnSwing; D.onPitchSent -= OnPitchSent; D.onFeedback -= Feedback; } }
 
         // ═════════ 공통 ═════════
         string myTeam => G != null && G.players.TryGetValue(GameDirector.ME, out var p) ? p.team : "away";
@@ -915,6 +915,25 @@ namespace HomerunKing.View
         }
         void SetPause(bool on) { paused = on; Time.timeScale = on ? 0 : 1; AudioListener.pause = on; On(psR, on); }
         void OnDisable() { if (paused) { Time.timeScale = 1; AudioListener.pause = false; } }
+
+        // ═════════ 타격 순간 섬광 ═════════
+        Image impFlash, impRing, scrFlash;
+        void BuildImpact()
+        {
+            impRing = Box(root, "ImpactRing", Vector2.zero, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10, 10), Color.white); impRing.sprite = Ring; impRing.gameObject.SetActive(false);
+            impFlash = Box(root, "ImpactFlash", Vector2.zero, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10, 10), Color.white); impFlash.sprite = Circle; impFlash.gameObject.SetActive(false);
+            scrFlash = Box(root, "ScreenFlash", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, new Color(1, 1, 1, 0)); Fill(scrFlash.rectTransform); scrFlash.gameObject.SetActive(false);
+        }
+        void Impact(string grade, float ev, bool foul)
+        {
+            var sp = D.cam.WorldToScreenPoint(D.ball.position); if (sp.z <= 0) return;
+            var pos = new Vector2(sp.x / K, sp.y / K); float big = foul ? 0.6f : grade == "perfect" ? 1.6f : grade == "good" ? 1.15f : 0.8f;
+            Color c = grade == "perfect" ? new Color(1f, 0.86f, 0.4f) : Color.white;
+            impFlash.rectTransform.anchoredPosition = impRing.rectTransform.anchoredPosition = pos; impFlash.gameObject.SetActive(true); impRing.gameObject.SetActive(true);
+            Tween.Run(0, 0.22f, u => { impFlash.rectTransform.sizeDelta = Vector2.one * Mathf.Lerp(40, 260 * big, u); impFlash.color = new Color(c.r, c.g, c.b, (1 - u) * 0.85f); }, Tween.OutCubic, () => impFlash.gameObject.SetActive(false), impFlash);
+            Tween.Run(0, 0.4f, u => { impRing.rectTransform.sizeDelta = Vector2.one * Mathf.Lerp(60, 520 * big, u); impRing.color = new Color(c.r, c.g, c.b, (1 - u) * 0.9f); }, Tween.OutExpo, () => impRing.gameObject.SetActive(false), impRing);
+            if (!foul && grade == "perfect") { scrFlash.gameObject.SetActive(true); Tween.Run(0, 0.25f, u => scrFlash.color = new Color(1, 0.97f, 0.88f, 0.38f * (1 - u)), Tween.OutCubic, () => scrFlash.gameObject.SetActive(false), scrFlash); }
+        }
 
         // ═════════ 이벤트 ═════════
         void OnEv(GameEvent e)

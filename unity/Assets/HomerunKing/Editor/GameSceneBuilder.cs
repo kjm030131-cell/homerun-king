@@ -84,7 +84,7 @@ namespace HomerunKing.EditorTools
             if (first != null) sm.defaultState = first;
             (string st, AnimationClip clip, float spd)[] S = {
                 ("Dive", Clip("Goalkeeper_Diving_Save"), 1.3f), ("Slide", Clip("Running_Slide"), 1.2f), ("Pitch", Clip("Baseball_Pitching_1"), 1),
-                ("Catcher", Clip("Baseball_Catcher"), 1), ("Umpire", Clip("Baseball_Umpire"), 1), ("Stance", Clip("Baseball_Idle"), 1), ("Swing", Clip("Baseball_Hit"), 1),
+                ("Catcher", ClipIn("Baseball_Catcher", "CatcherSquat") ?? Clip("Baseball_Catcher"), 1), ("Umpire", Clip("Baseball_Umpire"), 1), ("Stance", Clip("Baseball_Idle"), 1), ("Swing", ClipIn("Baseball_Hit", "SwingT") ?? Clip("Baseball_Hit"), 1), ("BatStrike", ClipIn("Baseball_Strike", "BatStrike"), 1),
                 ("Bunt", Clip("Baseball_Bunt"), 1), ("BuntStance", Clip("Baseball_Bunt"), 0), ("Celebrate", Clip("Victory"), 1),
                 ("Throw", ClipIn("Baseball_Pitching", "Throw"), 1.15f), ("CatcherThrow", ClipIn("Baseball_Catcher", "CatcherThrow"), 1f) };
             foreach (var (st, c, spd) in S) { if (c == null) { Debug.LogWarning($"[Game] 클립 없음: {st}"); continue; } var s = sm.AddState(st); s.motion = c; s.speed = spd == 0 ? 0.0001f : spd; }
@@ -201,7 +201,7 @@ namespace HomerunKing.EditorTools
             var cd = camGo.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>(); cd.renderPostProcessing = true; cd.antialiasing = UnityEngine.Rendering.Universal.AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             var sfx = new GameObject("Sfx").AddComponent<Sfx>(); sfx.clips = sfxClips;
             var dir = new GameObject("GameDirector").AddComponent<GameDirector>();
-            dir.playerPrefab = prefab; dir.ctrl = ac; dir.ball = ball.transform; dir.pciRoot = pci; dir.cam = cam; dir.pitchRelease = rel; dir.swingContact = hit; dir.swingLen = Clip("Baseball_Hit").length;
+            dir.playerPrefab = prefab; dir.ctrl = ac; dir.ball = ball.transform; dir.pciRoot = pci; dir.cam = cam; dir.pitchRelease = rel; dir.swingContact = hit; dir.swingLen = (ClipIn("Baseball_Hit", "SwingT") ?? Clip("Baseball_Hit")).length;
             dir.pitchLen = Clip("Baseball_Pitching_1").length; dir.throwRelease = thr; dir.throwLen = throwClip != null ? throwClip.length / 1.15f : 1.2f; dir.sprintClipSpeed = runV;
             dir.gameObject.AddComponent<GameUI>().D = dir;
             EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), $"{Scenes}/Game.unity");

@@ -18,9 +18,12 @@ namespace HomerunKing.EditorTools
         const string Gen = Root + "/Generated";
 
         // (원본 FBX, 클립 이름, 시작초, 끝초) — 야수 송구는 투구 동작의 스트라이드~팔로스루 (웹 clips.json "throw")
-        public static readonly (string src, string clip, float t0, float t1)[] Extra = {
-            ("Baseball_Pitching", "Throw", 1.45f, 2.75f),
-            ("Baseball_Catcher", "CatcherThrow", 4.3f, 6.6f),
+        public static readonly (string src, string clip, float t0, float t1, bool loop)[] Extra = {
+            ("Baseball_Pitching", "Throw", 1.45f, 2.75f, false),
+            ("Baseball_Catcher", "CatcherThrow", 4.3f, 6.6f, false),
+            ("Baseball_Catcher", "CatcherSquat", 6.9f, 9.17f, true), // 포수 앉은 자세 반복 구간 (웹 catcherSquat) — 전체 클립엔 일어나서 뜬공 잡는 동작까지 있음
+            ("Baseball_Hit", "SwingT", 0f, 1.62f, false),            // 스윙만 (웹 swing trim) — 뒤쪽 동작이 어색했음
+            ("Baseball_Strike", "BatStrike", 1.75f, 6.93f, false),   // 헛스윙 뒤 반응: 배트 내리고 → 다시 타격 자세 (웹 batStrike)
         };
         static readonly string[] Loops = { "Baseball_Idle", "Baseball_Idle_1", "Baseball_Idle_2", "Breathing_Idle", "Baseball_Catcher", "Baseball_Umpire", "Goalkeeper_Idle", "Fast_Run", "Baseball_Milling_Idle" };
 
@@ -45,7 +48,7 @@ namespace HomerunKing.EditorTools
                 main.keepOriginalOrientation = true; main.keepOriginalPositionY = true; main.keepOriginalPositionXZ = true;
                 var clips = new System.Collections.Generic.List<ModelImporterClipAnimation> { main };
                 // 한 FBX 에서 구간을 잘라 쓰는 추가 클립 (웹 clips.json 의 trim 과 같은 구간)
-                foreach (var (src, clipName, t0, t1) in Extra)
+                foreach (var (src, clipName, t0, t1, loop) in Extra)
                 {
                     if (src != name) continue;
                     var loaded = AssetDatabase.LoadAllAssetsAtPath(path).OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
@@ -53,7 +56,7 @@ namespace HomerunKing.EditorTools
                     clips.Add(new ModelImporterClipAnimation {
                         name = clipName, takeName = main.takeName,
                         firstFrame = Mathf.Max(main.firstFrame, t0 * fps), lastFrame = Mathf.Min(main.lastFrame, t1 * fps),
-                        loopTime = false, lockRootRotation = true, lockRootHeightY = true, lockRootPositionXZ = true,
+                        loopTime = loop, lockRootRotation = true, lockRootHeightY = true, lockRootPositionXZ = true,
                         keepOriginalOrientation = true, keepOriginalPositionY = true, keepOriginalPositionXZ = true,
                     });
                 }

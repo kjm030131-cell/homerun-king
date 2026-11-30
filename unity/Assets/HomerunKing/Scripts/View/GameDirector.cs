@@ -107,6 +107,7 @@ namespace HomerunKing.View
         {
             if (G == null) return;
             if (Time.timeScale == 0) return; // Esc 일시정지 (GameUI)
+            if (hitStopUntil > 0 && Time.unscaledTime >= hitStopUntil) { hitStopUntil = -1; Time.timeScale = 1; }
             float fdt = Mathf.Min(Time.deltaTime, 0.1f);
             var sw = System.Diagnostics.Stopwatch.StartNew();
             HandleInput();
@@ -182,11 +183,29 @@ namespace HomerunKing.View
                     {
                         string grade = e["grade"] as string; int foul = I(e["foul"]);
                         Sfx.Play(foul == 1 ? "bat_tip" : grade == "perfect" ? "bat_perfect" : grade == "good" ? "bat_good" : "bat_weak", 1, 0.03f);
-                        if (grade == "perfect") camShake = 0.25f;
+                        // 타격감: 히트스톱(맞는 순간 아주 잠깐 멈춤) + 타구 속도만큼 화면 흔들림·줌 펀치 + 강한 타구는 관중 함성
+                        float ev = e["ev"] != null ? System.Convert.ToSingle(e["ev"]) : 100f;
+                        if (foul != 1)
+                        {
+                            float stop = grade == "perfect" ? 0.11f : grade == "good" ? 0.075f : 0.04f;
+                            Time.timeScale = 0.03f; hitStopUntil = Time.unscaledTime + stop;
+                            camShake = Mathf.Max(camShake, Mathf.Clamp01((ev - 90f) / 90f) * 0.35f + (grade == "perfect" ? 0.15f : 0));
+                            fovKick = grade == "perfect" ? -7f : grade == "good" ? -4f : -2f;
+                            if (ev > 150) Sfx.Swell(0.6f + Mathf.Clamp01((ev - 150) / 40f) * 0.3f, 2.5f);
+                        }
+                        else camShake = Mathf.Max(camShake, 0.06f);
+                        onImpact?.Invoke(grade, ev, foul == 1);
+                        if (foul == 1) foulPid = I(e["pid"]); // 파울: 타자는 타석에서 지켜봄 (주자 모델로 안 넘김)
                         hitAt = Time.time;
                         break;
                     }
-                case "catch": if (I(e["pitch"]) == 1) Sfx.Play("mitt_pop", 0.9f); else Sfx.Play("mitt_soft", 0.7f); break;
+                case "catch":
+                    {
+                        if (I(e["pitch"]) == 1) Sfx.Play("mitt_pop", 0.9f); else Sfx.Play("mitt_soft", 0.7f);
+                        int i = I(e["i"]);  // 수비수 모델이 시뮬 위치보다 늦으면 포구 순간 공 옆으로 (안 잡았는데 아웃처럼 보이던 것)
+                        if (I(e["pitch"]) != 1 && i >= 0 && i < fv.Count && i < G.fielders.Count) { var f = G.fielders[i]; var tp = U(f.x, 0, f.z); tp.y = Ground.Y(tp.x, tp.z); var mo = M(fv[i]); if ((fv[i].transform.position - tp).sqrMagnitude > 0.25f) mo.Snap(tp, fv[i].transform.eulerAngles.y); }
+                        break;
+                    }
                 case "hr": Sfx.Play("crowd_cheer", 1, 0.02f); Sfx.Swell(0.95f, 5f); break;
                 case "hit": Sfx.Play("crowd_cheer", 0.5f); break;
                 case "out": if ((e["kind"] as string) == "k") Sfx.Play("crowd_groan", 0.45f); break;
@@ -215,7 +234,7 @@ namespace HomerunKing.View
                     }
             }
         }
-        float hitAt = -9;
+        float hitAt = -9; float hitStopUntil = -1, fovKick; public System.Action<string, float, bool> onImpact; float swingEndAt; bool swingEndPending; int foulPid = -1;
 
         // ── 화면 동기화 ──
         void SyncView(float alpha, float dt)
@@ -266,7 +285,7 @@ namespace HomerunKing.View
                 bool cHome = (new Vector3(target.x, 0, target.z) - new Vector3(r.transform.position.x, 0, r.transform.position.z)).sqrMagnitude < 0.16f;
                 if (f.pos == "C" && G.phase != "live" && cHome) { mo.Hold("Catcher"); mo.Drive(target, 0f, dt, false); continue; }
                 if (f.pos == "C" && mo.State == "Catcher") mo.Release();
-                mo.Drive(target, YawOf(ry), dt);
+                mo.accel = G.phase == "live" ? 45f : 18f; mo.Drive(target, YawOf(ry), dt);
             }
             lastTeamFielding = G.fieldTeam;
         }
@@ -279,7 +298,7 @@ namespace HomerunKing.View
                 foreach (var rn in G.runners)
                 {
                     if (rn.@out || rn.scored) continue;
-                    if (rn.batter && rn.b < 0.01) continue; // 아직 타석(타자 모델이 그림)
+                    if (rn.batter && (rn.b < 0.01 || (G.pitch != null && foulPid == G.pitch.id))) continue; // 아직 타석이거나 파울(타자 모델이 그림)
                     seenRid.Add(rn.rid);
                     double b = cur.rb.TryGetValue(rn.rid, out var bc) ? bc : rn.b;
                     if (prev.rb.TryGetValue(rn.rid, out var bp)) b = bp + (b - bp) * alpha;
@@ -312,7 +331,8 @@ namespace HomerunKing.View
         {
             if (G.phase == "pitch") { swingAnimPid = -1; batterHanded = false; }
             bool atBat = G.batter != null && (G.phase == "pitch" || G.phase == "pitching" || (G.phase == "result" && G.play == null && G.ball == null));
-            bool afterHit = G.phase == "live" && G.ball != null && G.ball.batted && !batterHanded && G.play != null && G.now - G.play.t0 < 1.2;
+            bool foulNow = G.pitch != null && foulPid == G.pitch.id && (G.phase == "live" || G.phase == "result");
+            bool afterHit = (G.phase == "live" && G.ball != null && G.ball.batted && !batterHanded && G.play != null && G.now - G.play.t0 < 1.2) || foulNow;
             bool show = (atBat || afterHit) && !batterHanded;
             if (bat.gameObject.activeSelf != show) bat.gameObject.SetActive(show);
             if (!show) return;
@@ -323,11 +343,19 @@ namespace HomerunKing.View
             if (bat.role != Role.Batter) { bat.SetRole(Role.Batter); Uniformize(bat, G.batTeam); }
             var p = G.pitch;
             if (p != null && p.swung && p.swingAt != null && swingAnimPid != p.id)
-            {   // 스윙 클립의 '맞는 프레임'을 실제 스윙 시각에 맞춤
+            {   // 스윙 클립의 '맞는 프레임'을 실제 스윙 시각에 맞춤 (스윙 클립 = 웹처럼 0~1.62초만)
                 swingAnimPid = p.id; float into = Mathf.Clamp((float)(DisplayNow - p.swingAt.Value) + swingContact, 0, swingLen);
-                mo.Action(G.buntStance ? "Bunt" : "Swing", swingLen - into + 5f, 0.05f, into); // 끝 자세 유지 → 다음 투구 때 Stance 로
+                bool bunt = G.buntStance;
+                mo.HoldAt(bunt ? "Bunt" : "Swing", 0.05f, bunt ? 0 : into);
+                swingEndAt = Time.time + Mathf.Max(0.1f, swingLen - into - 0.12f); swingEndPending = true;
             }
-            else if (p == null || !p.swung) mo.Hold(G.buntStance ? "BuntStance" : "Stance");
+            else if (p != null && swingAnimPid == p.id && swingEndPending && Time.time >= swingEndAt)
+            {   // 스윙 끝: 헛스윙이면 배트 내리는 반응(BatStrike), 맞혔으면(파울 등) 자연스럽게 타격 자세로
+                swingEndPending = false;
+                bool hit = G.lastHit != null && G.lastHit.Value.id == p.id;
+                if (!hit && !G.buntStance) mo.Hold("BatStrike", 0.3f); else mo.Hold(G.buntStance ? "BuntStance" : "Stance", 0.45f);
+            }
+            else if (p == null || !p.swung) mo.Hold(G.buntStance ? "BuntStance" : "Stance", 0.35f);
         }
 
         // ── 공 ──
@@ -423,8 +451,9 @@ namespace HomerunKing.View
             // 포수·주심은 카메라가 홈 뒤 낮은 곳(타석 시점·타구 직후)에 있을 때 가림 — 예전엔 타구 직후 주심 등이 화면을 막았음
             cam.cullingMask = batView || (camPos.z < -1.2f && camPos.y < 4f) ? ~(1 << 31) : ~0;
             camShake = Mathf.Max(0, camShake - dt);
-            cam.fieldOfView = camFov;
-            cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * camShake * 0.06f, camRot);
+            fovKick = Mathf.Lerp(fovKick, 0, 1 - Mathf.Exp(-6f * Time.unscaledDeltaTime));
+            cam.fieldOfView = Mathf.Max(5f, camFov + fovKick * (camFov / 40f));
+            cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * camShake * 0.09f, camRot * Quaternion.Euler(Random.insideUnitSphere * camShake * 0.8f));
         }
     }
 }

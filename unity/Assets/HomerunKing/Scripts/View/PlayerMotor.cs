@@ -23,6 +23,7 @@ namespace HomerunKing.View
         public float catchUpSpeed = 10.5f;   // 따라잡을 때 최대 속도(m/s) — 사람 최고 속도 근처
         public float snapDistance = 40f;     // 이보다 멀면 그냥 놓음(화면 밖 이동이 대부분)
         public float turnRate = 600f;        // 도/초
+        public float accel = 18f;            // 가속 상한(m/s²)
         public string moveState = "MoveReady"; // 서 있을 때 자세가 다른 이동 상태 (MoveReady / MoveLead / MovePIdle)
 
         Animator anim;
@@ -58,7 +59,7 @@ namespace HomerunKing.View
             float dist = d.magnitude;
             if (dist > snapDistance) { Snap(new Vector3(target.x, target.y, target.z), faceYaw ?? yaw); return; }
             // 가속 제한: 멈춰 있다가 갑자기 10m/s 로 미끄러지지 않게, 지금 속도에서 18m/s² 로만 빨라짐 (다리 애니메이션이 같이 따라감)
-            float maxStep = Mathf.Min(catchUpSpeed, Mathf.Max(vel.magnitude, 2.5f) + 18f * dt) * dt;
+            float maxStep = Mathf.Min(catchUpSpeed, Mathf.Max(vel.magnitude, 2.5f) + accel * dt) * dt;
             if (dist <= maxStep) disp = target;
             else { disp += d / dist * maxStep; disp.y = target.y; }
             // 속도: 화면 위치 변화로 (시뮬 플래그 대신 실제 움직임 → 애니메이션과 발이 맞음). 0.1초 감쇠로 떨림 제거
@@ -112,6 +113,12 @@ namespace HomerunKing.View
             if (curState == state) return;
             curState = state;
             if (anim != null && anim.isActiveAndEnabled) anim.CrossFadeInFixedTime(state, fade);
+        }
+        // 유지 자세를 클립 중간(t초)부터 — 같은 상태여도 다시 시작
+        public void HoldAt(string state, float fade, float t)
+        {
+            inAction = true; actionUntil = float.MaxValue; lockYaw = null; curState = state;
+            if (anim != null && anim.isActiveAndEnabled) anim.CrossFadeInFixedTime(state, fade, 0, t);
         }
         public void Release() { if (inAction) { inAction = false; actionUntil = -1; lockYaw = null; Cross(moveState, 0.2f); } }
 

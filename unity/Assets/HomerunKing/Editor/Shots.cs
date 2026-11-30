@@ -43,9 +43,9 @@ namespace HomerunKing.EditorTools
             var go = new GameObject("ShotCam"); var cam = go.AddComponent<Camera>(); cam.fieldOfView = 55; cam.farClipPlane = 1500; cam.clearFlags = CameraClearFlags.Skybox;
             var cd = go.AddComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>(); cd.renderPostProcessing = true;
             (string n, Vector3 p, Vector3 look)[] S = {
-                ("high_home", new Vector3(0, 45, -60), new Vector3(0, 0, 60)), ("cf_high", new Vector3(0, 35, 170), new Vector3(0, 0, 20)),
-                ("1b_side", new Vector3(70, 12, 10), new Vector3(-20, 3, 50)), ("3b_low", new Vector3(-45, 2, 20), new Vector3(30, 4, 60)),
-                ("lf_corner", new Vector3(-60, 3, 80), new Vector3(40, 5, 20)), ("behind_home", new Vector3(0, 6, -16), new Vector3(0, 3, 40)) };
+                ("high_home", new Vector3(0, 28, -38), new Vector3(0, 0, 70)), ("cf_cam", new Vector3(-3, 9, 128), new Vector3(0, 1, 0)),
+                ("1b_low", new Vector3(30, 1.6f, 8), new Vector3(-10, 0, 45)), ("infield", new Vector3(9, 2.2f, 12), new Vector3(-2, 0, 30)),
+                ("lf_corner", new Vector3(-62, 6, 75), new Vector3(30, 2, 40)), ("grass_close", new Vector3(0, 1.4f, 40), new Vector3(0, 0, 55)) };
             System.IO.Directory.CreateDirectory("Captures");
             var sheet = new Texture2D(1200, 600, TextureFormat.RGB24, false);
             for (int i = 0; i < S.Length; i++)

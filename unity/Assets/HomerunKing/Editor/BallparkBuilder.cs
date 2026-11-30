@@ -336,8 +336,8 @@ namespace HomerunKing.EditorTools
         // ── field.js: 그라운드(관중석 경계 안쪽만) · 마운드 · 베이스 · 홈플레이트 ──
         static void BuildField(MeshKit K, Mats M)
         {
-            var full = StadiumBuilder.Mat("FieldFull", ArtTex("Stadium/field_full.jpg"), Vector2.one, 0.02f);
-            var inf = StadiumBuilder.Mat("FieldInfield", ArtTex("Stadium/field_infield.jpg"), Vector2.one, 0.02f);
+            // 그라운드: 영역 마스크 + 실제 크기 반복 텍스처 (Field.shader) — 예전 구운 텍스처 한 장(6cm/픽셀)은 흐리고 고르지 않았음
+            var full = FieldMaterial();
             Vector2 UVf(Vector3 p) => new Vector2((p.x + 130f) / 260f, (p.z + 25f) / 260f); // bake_field.py 가 구운 영역
             int N = 360; var c0 = Vector3.zero;
             for (int i = 0; i < N; i++)
@@ -347,10 +347,7 @@ namespace HomerunKing.EditorTools
                 var A = P(pa, ra, 0); var B = P(pb, rb, 0);
                 K.Tri(full, c0, A, B, Vector3.up, UVf(c0), UVf(A), UVf(B));
             }
-            { // 내야 고해상도 겹침
-                Vector3 a = new Vector3(-32, 0.003f, -8), b = new Vector3(32, 0.003f, -8), c = new Vector3(-32, 0.003f, 56), d = new Vector3(32, 0.003f, 56);
-                K.Quad(inf, a, b, c, d, Vector3.up, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 1), new Vector2(1, 1));
-            }
+            ChalkLines(K, M);
             // 마운드(높이 25cm) — 선수 발 높이(Ground.Y)와 같은 단면
             var prof = new List<Vector2>(Ground.MoundProfile); prof.Reverse();
             K.Lathe(M.dirt, new Vector3(0, Ground.MoundBaseY, Ground.MoundZ), prof.ToArray(), 40, 0.5f);
@@ -368,6 +365,51 @@ namespace HomerunKing.EditorTools
                 K.Tri(M.chalk, hc, a, b, Vector3.up, Vector2.zero, Vector2.zero, Vector2.zero);
                 var out_ = Vector3.Cross(b - a, Vector3.up).normalized; if (Vector3.Dot(out_, (a + b) / 2 - hc) < 0) out_ = -out_;
                 K.Quad(M.chalk, new Vector3(a.x, 0, a.z), new Vector3(b.x, 0, b.z), a, b, out_, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
+            }
+        }
+
+        static Material FieldMaterial()
+        {
+            const string path = "Assets/HomerunKing/Generated/FieldGround.mat"; AssetDatabase.DeleteAsset(path);
+            var m = new Material(Shader.Find("HomerunKing/Field"));
+            m.SetTexture("_Mask", FieldMask.Bake());
+            m.SetTexture("_Grass", FieldMask.Tiled("Assets/HomerunKing/Art/Stadium/grass.jpg"));
+            m.SetTexture("_Dirt", FieldMask.Tiled("Assets/HomerunKing/Art/Stadium/dirt_infield.jpg"));
+            m.SetTexture("_Track", FieldMask.Tiled("Assets/HomerunKing/Art/Stadium/warning_track.jpg"));
+            m.SetTexture("_Outside", FieldMask.Tiled("Assets/HomerunKing/Art/Stadium/concrete.jpg"));
+            AssetDatabase.CreateAsset(m, path); return m;
+        }
+        // 석회 라인: 얇은 메시 (텍스처에 구우면 흐리고 계단짐). 폭 7.6cm(3인치)
+        static void ChalkLines(MeshKit K, Mats M)
+        {
+            const float W = 0.076f, Y = 0.008f;
+            void Seg(Vector3 p, Vector3 q)
+            {
+                var dir = q - p; dir.y = 0; var n = Vector3.Cross(Vector3.up, dir.normalized) * (W / 2); p.y = q.y = Y;
+                K.Quad(M.chalk, p - n, p + n, q - n, q + n, Vector3.up, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero);
+            }
+            void Box(float xa, float xb, float za, float zb, bool top = true, bool bottom = true)
+            {
+                float h = W / 2;
+                Seg(new Vector3(xa, 0, za - h), new Vector3(xa, 0, zb + h)); Seg(new Vector3(xb, 0, za - h), new Vector3(xb, 0, zb + h));
+                if (bottom) Seg(new Vector3(xa, 0, za), new Vector3(xb, 0, za)); if (top) Seg(new Vector3(xa, 0, zb), new Vector3(xb, 0, zb));
+            }
+            // 파울 라인: 타자석 모서리에서 펜스까지
+            float L = (float)S.fenceR(FOUL) + 0.5f, r0 = 1.115f * Mathf.Sqrt(2);
+            foreach (var sx in new[] { 1f, -1f }) { var d = new Vector3(sx, 0, 1).normalized; Seg(d * r0, d * L); }
+            // 타자석 2개 · 포수석
+            foreach (var sx in new[] { 1f, -1f }) { float xa = sx * 0.366f, xb = sx * 1.586f; Box(Mathf.Min(xa, xb), Mathf.Max(xa, xb), -0.715f, 1.115f); }
+            Seg(new Vector3(-0.545f, 0, -0.715f), new Vector3(-0.545f, 0, -3.155f)); Seg(new Vector3(0.545f, 0, -0.715f), new Vector3(0.545f, 0, -3.155f));
+            Seg(new Vector3(-0.545f - W / 2, 0, -3.155f), new Vector3(0.545f + W / 2, 0, -3.155f));
+            // 1루 주자 주로(3피트 라인, 홈~1루 뒤쪽 절반) — 파울 쪽 0.914m
+            { var d = new Vector3(1, 0, 1).normalized; var side = new Vector3(1, 0, -1).normalized * 0.914f; float hb = (float)S.H * Mathf.Sqrt(2); Seg(d * hb * 0.5f + side, d * hb + side); Seg(d * hb * 0.5f, d * hb * 0.5f + side); }
+            // 코치 박스(1·3루 옆)
+            foreach (var sx in new[] { 1f, -1f }) { float H = (float)S.H; var c = new Vector3(sx * (H + 4.6f), 0, H - 3.2f); Box(c.x - 0.6f * Mathf.Abs(sx), c.x + 0.6f * Mathf.Abs(sx), c.z - 3.05f, c.z, true, false); }
+            // 대기 타석 원(지름 1.5m)
+            foreach (var sx in new[] { 1f, -1f })
+            {
+                var c = new Vector3(sx * 11.5f, Y, -5.5f); int n = 28;
+                for (int i = 0; i < n; i++) { float a0 = i * 2 * PI / n, a1 = (i + 1) * 2 * PI / n; Seg(c + new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)) * 0.76f, c + new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1)) * 0.76f); }
             }
         }
 
