@@ -77,7 +77,7 @@ namespace HomerunKing.View
                 var ex = cam.WorldToScreenPoint(c + new Vector3(RX, 0, 0)); var ey = cam.WorldToScreenPoint(c + new Vector3(0, RY, 0));
                 float rx = Mathf.Abs(ex.x - sc.x) / K, ry = Mathf.Abs(ey.y - sc.y) / K;
                 bool hot = false; var p = G.pitch;
-                if (G.phase == "pitching" && p != null && !p.swung && G.now > p.t0) hot = System.Math.Abs(G.now - p.arrive) < (bunt ? 0.3 : S.PCI["contact"].W * ease) * 0.55;
+                if (G.phase == "pitching" && p != null && !p.swung && G.now > p.t0 && Settings.Assist == 1) hot = System.Math.Abs(G.now - p.arrive) < (bunt ? 0.3 : S.PCI["contact"].W * ease) * 0.55;
                 pciR.anchoredPosition = new Vector2(sc.x / K, sc.y / K); pciR.sizeDelta = new Vector2(rx * 2 + 8, ry * 2 + 8);
                 pci.ticks = !bunt; pci.line = Mathf.Clamp(rx * 0.06f, 2.5f, 5);
                 pci.Set(rx, ry, hot ? Hex("#4fd18b") : bunt ? Hex("#9fd0ff") : Color.white, hot ? 0.95f : 0.6f);
@@ -377,7 +377,7 @@ namespace HomerunKing.View
             swaTip.text = tip; swaR.sizeDelta = new Vector2(450, tip == "" ? 186 : 186 + swaTip.preferredHeight + 6);
             swaAt = Time.time;
         }
-        void UpdateSwa() { float a = Time.time - swaAt; SetA(swaG, G.phase == "over" ? 0 : a < 5.0f ? Mathf.Clamp01(a / 0.2f) : Mathf.Clamp01(1 - (a - 5.0f) / 0.2f)); }
+        void UpdateSwa() { float a = Time.time - swaAt; SetA(swaG, G.phase == "over" || Settings.SwingInfo == 0 ? 0 : a < 5.0f ? Mathf.Clamp01(a / 0.2f) : Mathf.Clamp01(1 - (a - 5.0f) / 0.2f)); }
 
         // ═════════ 타구 정보 · 홈런 패널 ═════════
         RectTransform hiR; CanvasGroup hiG; Text hiEv, hiLa, hiD; double ballDist; int ballDistPid = -1;
@@ -606,7 +606,8 @@ namespace HomerunKing.View
             // 익숙해지면 작게 (웹: 같은 안내 5번째부터) — H 누르고 있으면 전체
             if (title != "" && title != hintTitle) { int n = PlayerPrefs.GetInt("hint_" + title, 0) + 1; PlayerPrefs.SetInt("hint_" + title, n); }
             hintTitle = title;
-            bool mini = title != "" && PlayerPrefs.GetInt("hint_" + title, 0) > 4 && !(Keyboard.current != null && Keyboard.current.hKey.isPressed);
+            bool mini = Settings.Hints == 1 && title != "" && PlayerPrefs.GetInt("hint_" + title, 0) > 4 && !(Keyboard.current != null && Keyboard.current.hKey.isPressed);
+            if (Settings.Hints == 0 && !(Keyboard.current != null && Keyboard.current.hKey.isPressed)) { title = ""; keys.Clear(); tip = ""; }
             if (mini) { keys = new List<(string, string)> { ("H", "조작법") }; tip = ""; }
             string key = title + "|" + string.Join(",", keys) + "|" + tip + "|" + G.set.rules;
             if (key == hintKey) return; hintKey = key;
@@ -834,7 +835,7 @@ namespace HomerunKing.View
             ovFinal = Rect(ovR, "Final", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -400), new Vector2(900, 102));
             ovLine = Rect(ovR, "Line", new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -540), new Vector2(1200, 160)); Img(ovLine, Panel);
             OvButton("한 판 더", new Vector2(-170, 160), true, () => UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name));
-            OvButton("메뉴로", new Vector2(170, 160), false, () => UnityEngine.SceneManagement.SceneManager.LoadScene("Menu"));
+            OvButton("메뉴로", new Vector2(170, 160), false, () => Stinger.Load("Menu", "KBO 2026 · 홈런왕", "MAIN MENU", "", Ink, Ink3, Bulb));
             ovR.gameObject.SetActive(false);
         }
         void OvButton(string label, Vector2 pos, bool go, System.Action click)
@@ -901,8 +902,9 @@ namespace HomerunKing.View
             Txt(Rect(psR, "T", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1000, 140)), "일시정지", Disp, 110, Chalk, TextAnchor.MiddleCenter);
             PsButton("계속하기", 80, true, () => SetPause(false));
             PsButton("다시 하기", -10, false, () => { SetPause(false); UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name); });
-            PsButton("메뉴로", -100, false, () => { SetPause(false); UnityEngine.SceneManagement.SceneManager.LoadScene("Menu"); });
-            Txt(Rect(psR, "H", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(1000, 30)), "Esc = 계속", Body, 19, Steel, TextAnchor.MiddleCenter);
+            PsButton("설정", -100, false, () => { settingsOpen = true; psR.gameObject.SetActive(false); SettingsPanel.Open(root, () => { settingsOpen = false; if (paused) psR.gameObject.SetActive(true); }); });
+            PsButton("메뉴로", -190, false, () => { SetPause(false); Stinger.Load("Menu", "KBO 2026 · 홈런왕", "MAIN MENU", "", Ink, Ink3, Bulb); });
+            Txt(Rect(psR, "H", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -270), new Vector2(1000, 30)), "Esc = 계속", Body, 19, Steel, TextAnchor.MiddleCenter);
             psR.gameObject.SetActive(false);
         }
         void PsButton(string label, float y, bool go, System.Action click)
@@ -913,6 +915,7 @@ namespace HomerunKing.View
             var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = img; var cb = b.colors; cb.highlightedColor = new Color(1.15f, 1.15f, 1.15f); cb.pressedColor = new Color(0.8f, 0.8f, 0.8f); b.colors = cb;
             b.onClick.AddListener(() => { Sfx.Play("ui_select", 0.6f, 0); click(); });
         }
+        bool settingsOpen;
         void SetPause(bool on) { paused = on; Time.timeScale = on ? 0 : 1; AudioListener.pause = on; On(psR, on); }
         void OnDisable() { if (paused) { Time.timeScale = 1; AudioListener.pause = false; } }
 
@@ -981,7 +984,7 @@ namespace HomerunKing.View
         void Update()
         {
             if (G == null || G.phase == "lobby") return;
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && G.phase != "over") SetPause(!paused);
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && G.phase != "over" && !settingsOpen) SetPause(!paused);
             if (paused) return;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             TrackSeq();

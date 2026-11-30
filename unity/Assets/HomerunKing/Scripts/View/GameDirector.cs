@@ -188,7 +188,7 @@ namespace HomerunKing.View
                         if (foul != 1)
                         {
                             float stop = grade == "perfect" ? 0.11f : grade == "good" ? 0.075f : 0.04f;
-                            Time.timeScale = 0.03f; hitStopUntil = Time.unscaledTime + stop;
+                            if (Settings.HitStop == 1) { Time.timeScale = 0.03f; hitStopUntil = Time.unscaledTime + stop; }
                             camShake = Mathf.Max(camShake, Mathf.Clamp01((ev - 90f) / 90f) * 0.35f + (grade == "perfect" ? 0.15f : 0));
                             fovKick = grade == "perfect" ? -7f : grade == "good" ? -4f : -2f;
                             if (ev > 150) Sfx.Swell(0.6f + Mathf.Clamp01((ev - 150) / 40f) * 0.3f, 2.5f);
@@ -452,8 +452,8 @@ namespace HomerunKing.View
             cam.cullingMask = batView || (camPos.z < -1.2f && camPos.y < 4f) ? ~(1 << 31) : ~0;
             camShake = Mathf.Max(0, camShake - dt);
             fovKick = Mathf.Lerp(fovKick, 0, 1 - Mathf.Exp(-6f * Time.unscaledDeltaTime));
-            cam.fieldOfView = Mathf.Max(5f, camFov + fovKick * (camFov / 40f));
-            cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * camShake * 0.09f, camRot * Quaternion.Euler(Random.insideUnitSphere * camShake * 0.8f));
+            cam.fieldOfView = Mathf.Max(5f, camFov + fovKick * Settings.ShakeMul * (camFov / 40f));
+            float shk = camShake * Settings.ShakeMul; cam.transform.SetPositionAndRotation(camPos + Random.insideUnitSphere * shk * 0.09f, camRot * Quaternion.Euler(Random.insideUnitSphere * shk * 0.8f));
         }
     }
 }

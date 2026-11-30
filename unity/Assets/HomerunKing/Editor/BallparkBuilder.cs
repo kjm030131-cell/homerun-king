@@ -698,6 +698,17 @@ namespace HomerunKing.EditorTools
                         if (Mathf.Sqrt(x * x + (z - 40) * (z - 40)) < 330) continue;
                         Bld(x, z, 48 + Rn() * 18, 70 + Rn() * 40, 15, rot, (i + j) % 3);
                     }
+            // 롯데월드타워 (잠실의 상징): 홈에서 보면 중견수 오른쪽 너머. 실제 555m · 약 2.4km → 안개 안쪽 1.4km 에 같은 겉보기 크기로
+            //  위로 갈수록 가늘어지는 8각 몸통(창문 불빛) 마디 6개 + 꼭대기 빛나는 등불 + 첨탑
+            {
+                var tb = new Vector3(330f, -0.4f, 1350f); float Ht = 330f, y = 0;
+                float[] seg = { 0.2f, 0.2f, 0.18f, 0.16f, 0.14f, 0.12f }; float r0 = 30f;
+                foreach (var f in seg) { float h = Ht * f, r1 = Mathf.Lerp(30f, 9f, (y + h) / Ht); K.Cylinder(M.windows[1], tb + Vector3.up * y, r0, r1, h, 8, false); y += h; r0 = r1; }
+                K.Cylinder(M.glow, tb + Vector3.up * (y - 6), r0 * 1.02f, r0 * 0.7f, 22, 8, false);   // 등불(밤에 빛남)
+                K.Cylinder(M.windows[2], tb + Vector3.up * (y + 16), r0 * 0.7f, 1.2f, 34, 8, false);  // 첨탑
+                // 주변 높은 빌딩 몇 채 (타워 쪽 스카이라인)
+                for (int i = 0; i < 9; i++) { float ox = (Rn() - 0.5f) * 520, oz = Rn() * 220 - 60; Bld(-(tb.x + ox), tb.z + oz, 40 + Rn() * 30, 90 + Rn() * 90, 30, Rn(), i % 3); }
+            }
             for (int i = 0; i < 110; i++) { float a = Rn() * 2 * PI, r = 900 + Rn() * 900; Bld(Mathf.Cos(a) * r, Mathf.Sin(a) * r + 40, 30 + Rn() * 40, 30 + Rn() * Rn() * 120, 25 + Rn() * 20, Rn() * 3, i % 3); }
         }
 

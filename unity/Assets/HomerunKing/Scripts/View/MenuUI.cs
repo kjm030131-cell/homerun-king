@@ -23,6 +23,7 @@ namespace HomerunKing.View
             ("EXHIBITION", "1대1 경기", "구단을 골라 CPU 와 한 경기. 공격은 타격, 수비는 투구."),
             ("BATTING PRACTICE", "타격 연습", "아웃 걱정 없이 마음껏 치기. 구종·코스 감 잡기."),
             ("HOME RUN DERBY", "홈런 더비", "아웃 10개 전에 몇 개나 넘길 수 있을까."),
+            ("SETTINGS", "설정", "화면 · 소리 · 타격 시점 · 화면 흔들림 · 조작 안내."),
             ("QUIT", "종료", "게임을 끝냅니다.") };
 
         void Start()
@@ -57,11 +58,11 @@ namespace HomerunKing.View
         // ═════════ 메인 메뉴 ═════════
         void BuildMain()
         {
-            main = Rect(root, "Main", new Vector2(0, 1), new Vector2(0, 1), new Vector2(110, -330), new Vector2(900, 640));
+            main = Rect(root, "Main", new Vector2(0, 1), new Vector2(0, 1), new Vector2(110, -300), new Vector2(900, 700));
             for (int i = 0; i < MENU.Length; i++)
             {
                 int k = i; var (kick, title, d) = MENU[i];
-                var it = Rect(main, title, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -i * 132), new Vector2(760, 116));
+                var it = Rect(main, title, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -i * 118), new Vector2(760, 116));
                 var hl = Rect(it, "HL", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(-30, -6), new Vector2(0, 92)); var hp = Poly(hl, Bulb, 30, 0, 30, 0);
                 var kt = Txt(Rect(it, "K", new Vector2(0, 1), new Vector2(0, 1), new Vector2(4, -2), new Vector2(700, 30)), kick, Num, 26, Bulb, TextAnchor.MiddleLeft); kt.fontStyle = FontStyle.Italic;
                 var tt = Txt(Rect(it, "T", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, -26), new Vector2(760, 86)), title, Black, 66, Chalk, TextAnchor.MiddleLeft);
@@ -84,7 +85,8 @@ namespace HomerunKing.View
         void Desc(string k, string d) { descK.text = k; descT.text = d; Tween.Run(0, 0.25f, u => descT.color = A(Chalk, 0.85f * u)); }
         void Pick(int i)
         {
-            if (i == 3) { Application.Quit(); return; }
+            if (i == 4) { Application.Quit(); return; }
+            if (i == 3) { SettingsPanel.Open(root); return; }
             if (i == 2) { MatchSetup.mode = "derby"; MatchSetup.practice = false; Go(); return; }
             practice = i == 1; MatchSetup.practice = practice; MatchSetup.mode = practice ? "practice" : "game"; ShowSetup();
         }
