@@ -24,6 +24,8 @@ namespace HomerunKing.View
         public static readonly string[] BatCamNames = { "기본 (포수 바로 뒤)", "가까이 (존 크게)", "중계 망원", "스트라이크존 정면 (가까이)", "스트라이크존 정면 (멀리)" };
         public int batCam; public string toast; public float toastAt = -9;
         public void Toast(string t) { toast = t; toastAt = Time.time; }
+        // HUD 연결: 이벤트·내 스윙·내 투구·짧은 피드백
+        public System.Action<GameEvent> onEvent; public System.Action<string, double, double, double> onSwing; public System.Action<float> onPitchSent; public System.Action<string, Color> onFeedback;
         void Awake() { batCam = Mathf.Clamp(PlayerPrefs.GetInt("batCam", 0), 0, BatCamNames.Length - 1); }
 
         void Start()
@@ -60,7 +62,7 @@ namespace HomerunKing.View
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             HandleInput();
             G.tick(dt);
-            foreach (var e in G.takeEvents()) OnEvent(e);
+            foreach (var e in G.takeEvents()) { OnEvent(e); onEvent?.Invoke(e); }
             SyncView();
         }
 
@@ -80,9 +82,10 @@ namespace HomerunKing.View
                     var p = G.pitch; double d = G.now - p.arrive;
                     double sx = -cursor.x, sy = cursor.y; // 커서(Unity) → sim
                     G.handle(ME, new Msg { t = "swing", pid = p.id, mode = pw ? "power" : "contact", dt = d, ax = sx - p.tx, ay = sy - p.ty });
+                    onSwing?.Invoke(pw ? "power" : "contact", d, sx - p.tx, sy - p.ty);
                     lastDtMs = d * 1000; lastTiming = d < -0.05 ? "EARLY" : d > 0.05 ? "LATE" : "PERFECT"; lastTimingAt = Time.time;
                 }
-                if (kb != null && kb.bKey.wasPressedThisFrame) G.handle(ME, new Msg { t = "bunt", on = !G.buntStance });
+                if (kb != null && kb.bKey.wasPressedThisFrame) { G.handle(ME, new Msg { t = "bunt", on = !G.buntStance }); onFeedback?.Invoke(G.buntStance ? "번트 자세 · 공 들어올 때 클릭" : "강공 자세", new Color(0.62f, 0.82f, 1f)); }
             }
             else if (G.phase == "pitch" && G.pitcherCtrl() == ME)
             {
@@ -90,12 +93,19 @@ namespace HomerunKing.View
                 if (ms.leftButton.wasPressedThisFrame)
                 {
                     if (gauge < 0) { gauge = 0; gaugeT = Time.time; }
-                    else { G.handle(ME, new Msg { t = "pitch", type = pitchKey, tx = -cursor.x, ty = cursor.y, power = gauge }); gauge = -1; }
+                    else { G.handle(ME, new Msg { t = "pitch", type = pitchKey, tx = -cursor.x, ty = cursor.y, power = gauge }); onPitchSent?.Invoke(gauge); gauge = -1; }
                 }
                 if (kb != null && kb.qKey.wasPressedThisFrame) G.handle(ME, new Msg { t = "pick" });
             }
             if (gauge >= 0) gauge = Mathf.PingPong((Time.time - gaugeT) * 1.1f, 1.15f);
             if (myBat && kb != null && kb.rKey.wasPressedThisFrame) G.handle(ME, new Msg { t = "steal" });
+            // ABS 챌린지 (주심 콜 직후 3.2초) · 주루 (E 추가 진루 / Q 귀루)
+            if (kb != null && kb.cKey.wasPressedThisFrame && G.chal != null && G.chal.req == null && G.chal.team == G.players[ME].team) { G.handle(ME, new Msg { t = "challenge" }); onFeedback?.Invoke("ABS 챌린지 신청!", new Color(0.35f, 0.72f, 1f)); }
+            if (kb != null && G.phase == "live" && G.batTeam == G.players[ME].team)
+            {
+                if (kb.eKey.wasPressedThisFrame) { G.handle(ME, new Msg { t = "run", go = true }); onFeedback?.Invoke("전 주자 추가 진루!", new Color(1f, 0.81f, 0.25f)); }
+                if (kb.qKey.wasPressedThisFrame) { G.handle(ME, new Msg { t = "run", go = false }); onFeedback?.Invoke("귀루!", new Color(0.62f, 0.82f, 1f)); }
+            }
         }
 
         // ── 이벤트 → 애니메이션·소리 ──
@@ -183,7 +193,7 @@ namespace HomerunKing.View
             }
             else if (G.ball != null && G.ball.state != "dead") bp = U(G.ball.x, G.ball.y, G.ball.z);
             ball.position = bp;
-            pciRoot.gameObject.SetActive(myBat && (G.phase == "pitch" || G.phase == "pitching"));
+            pciRoot.gameObject.SetActive(false); // PCI 는 HUD(GameUI)가 화면에 그림
             pciRoot.position = new Vector3(cursor.x, cursor.y, 0.0f);
             UpdateCamera();
         }
