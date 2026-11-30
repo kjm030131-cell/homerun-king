@@ -17,6 +17,7 @@ namespace HomerunKing.View
         public override void ModifyMesh(VertexHelper vh)
         {
             if (!IsActive()) return; vh.Clear(); var r = rectTransform.rect; var color = graphic.color;
+            if (r.width <= Mathf.Max(tl, bl) + Mathf.Max(tr, br) + 0.5f && (grad == null || grad.Length < 2)) return; // 너무 좁으면 안 그림(기울기 때문에 뒤집힌 모양이 생김)
             if (grad == null || grad.Length < 2)
             {
                 vh.AddVert(new Vector3(r.xMin + bl, r.yMin), color, Vector2.zero); vh.AddVert(new Vector3(r.xMin + tl, r.yMax), color, Vector2.up);
@@ -28,7 +29,7 @@ namespace HomerunKing.View
             {
                 float u = at != null && at.Length == n ? at[i] : i / (float)(n - 1); var c = grad[i] * color;
                 if (horizontal) { float x = Mathf.Lerp(r.xMin, r.xMax, u); vh.AddVert(new Vector3(x, r.yMin), c, Vector2.zero); vh.AddVert(new Vector3(x, r.yMax), c, Vector2.zero); }
-                else { float y = Mathf.Lerp(r.yMin, r.yMax, u); vh.AddVert(new Vector3(r.xMin, y), c, Vector2.zero); vh.AddVert(new Vector3(r.xMax, y), c, Vector2.zero); }
+                else { float y = Mathf.Lerp(r.yMin, r.yMax, u); vh.AddVert(new Vector3(r.xMin + Mathf.Lerp(bl, tl, u), y), c, Vector2.zero); vh.AddVert(new Vector3(r.xMax - Mathf.Lerp(br, tr, u), y), c, Vector2.zero); } // 세로 그라데이션도 기울기 반영
                 if (i > 0) { int k = (i - 1) * 2; vh.AddTriangle(k, k + 1, k + 3); vh.AddTriangle(k + 3, k + 2, k); }
             }
         }

@@ -32,6 +32,8 @@ namespace HomerunKing.EditorTools
 
         [MenuItem("HomerunKing/Test/모션 점검 켜기 (CPU 대 CPU + 끊김 로그)")]
         public static void AutoOn() { PlayerPrefs.SetInt("hk_autoplay", 1); PlayerPrefs.Save(); Debug.Log("[Motion] 다음 ▶ 부터 CPU 대 CPU 자동 경기 + 20초마다 끊김 로그"); }
+        [MenuItem("HomerunKing/Test/메뉴 점검 (0 끔 · 1 매치업 · 2 경기 전환)")]
+        public static void MenuTest() { int v = (PlayerPrefs.GetInt("hk_menutest", 0) + 1) % 3; PlayerPrefs.SetInt("hk_menutest", v); PlayerPrefs.Save(); Debug.Log($"[Menu] hk_menutest = {v}"); }
         [MenuItem("HomerunKing/Test/모션 점검 끄기")]
         public static void AutoOff() { PlayerPrefs.SetInt("hk_autoplay", 0); PlayerPrefs.Save(); Debug.Log("[Motion] 자동 경기 끔"); }
 

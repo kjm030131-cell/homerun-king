@@ -28,6 +28,9 @@ namespace HomerunKing.View
             BuildPci(); BuildBug(); BuildMatchup(); BuildRole(); BuildCoach(); BuildCue(); BuildPtype(); BuildChal();
             BuildSwa(); BuildHitInfo(); BuildPitchBar(); BuildGauge(); BuildMinimap(); BuildAbs(); BuildBunt();
             BuildHint(); BuildCast(); BuildWalkup(); BuildInnCard(); BuildHrCard(); BuildBanner(); BuildFb(); BuildToast(); BuildAbsRev(); BuildOver(); BuildPause();
+            muG = mu.gameObject.AddComponent<CanvasGroup>(); muG.blocksRaycasts = false; roleG = roleBg.gameObject.AddComponent<CanvasGroup>(); roleG.blocksRaycasts = false;
+            // 화면이 열리면(메뉴 전환이 걷힌 뒤) 점수판·매치업·역할이 차례로 밀려 들어옴
+            Tween.SlideIn(bug, new Vector2(-560, 0), 0.9f, 0.6f, bugG); Tween.SlideIn(mu, new Vector2(-420, 0), 1.05f, 0.6f, muG); Tween.SlideIn(roleBg.rectTransform, new Vector2(320, 0), 1.0f, 0.6f, roleG);
             if (D != null) { D.onEvent += OnEv; D.onSwing += OnSwing; D.onPitchSent += OnPitchSent; D.onFeedback += Feedback; }
         }
         void OnDestroy() { if (D != null) { D.onEvent -= OnEv; D.onSwing -= OnSwing; D.onPitchSent -= OnPitchSent; D.onFeedback -= Feedback; } }
@@ -88,7 +91,7 @@ namespace HomerunKing.View
         }
 
         // ═════════ 스코어버그 ═════════
-        RectTransform bug; Text[] tName = new Text[2], tScore = new Text[2]; Image[] scoreBox = new Image[2]; RectTransform[] em = new RectTransform[2]; Image[] stripe = new Image[2];
+        RectTransform bug; Text[] tName = new Text[2], tScore = new Text[2]; Image[] scoreBox = new Image[2]; RectTransform[] em = new RectTransform[2]; Image[] stripe = new Image[2]; Poly[] rowBg = new Poly[2]; CanvasGroup bugG, muG, roleG;
         Text innN, innH; Image[] bases = new Image[3]; Image[][] dots = new Image[3][]; Poly rulesTag; Text rulesT; float[] flashAt = { -9, -9 }; float[] pulseAt = { -9, -9, -9 };
         int[] lastSc = { 0, 0 }; int[] lastCnt = { 0, 0, 0 };
         void BuildBug()
@@ -96,17 +99,17 @@ namespace HomerunKing.View
             bug = TL(root, "Bug", SIDE, TOP, 497, 96); DropShadow(bug, 30, 12, 0.5f);
             for (int i = 0; i < 2; i++)
             {
-                var row = TL(bug, i == 0 ? "Away" : "Home", 0, i * 48, 224, 48); Img(row, Ink);
-                stripe[i] = Img(TL(row, "c", 0, 0, 7.5f, 48), Steel);
+                var row = TL(bug, i == 0 ? "Away" : "Home", 0, i * 48, 224, 48); rowBg[i] = Poly(row, Color.white); rowBg[i].horizontal = true; rowBg[i].grad = new[] { Ink, Ink };
+                stripe[i] = Img(TL(row, "c", 0, 0, 6, 48), Bulb);
                 em[i] = Emblem.Make(row, 0, 33); em[i].anchoredPosition = new Vector2(18, -7.5f);
                 tName[i] = TTL(row, "n", 60, 0, 102, 48, "", Black, 22, Chalk);
-                scoreBox[i] = Img(TL(row, "s", 164, 0, 60, 48), Ink3);
+                scoreBox[i] = Img(TL(row, "s", 164, 0, 60, 48), Ink);
                 tScore[i] = Txt(Rect(scoreBox[i].transform, "t", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 1), new Vector2(60, 48)), "0", Num, 38, Chalk, TextAnchor.MiddleCenter);
                 if (i == 1) Img(TL(row, "l", 0, 0, 224, 1.5f), DimLine);
             }
-            var inn = TL(bug, "Inn", 224, 0, 69, 96); Img(inn, Ink2);
+            var inn = TL(bug, "Inn", 224, 0, 69, 96); Poly(inn, Color.white).grad = new[] { Ink, Ink3 };
             innN = TTL(inn, "n", 0, 12, 69, 46, "1", Num, 40, Chalk, TextAnchor.MiddleCenter); innH = TTL(inn, "h", 0, 56, 69, 24, "초", Black, 17, Bulb, TextAnchor.MiddleCenter);
-            var dia = TL(bug, "Dia", 293, 0, 84, 96); Img(dia, Ink2); Img(TL(dia, "l", 0, 0, 1.5f, 96), new Color(1, 1, 1, 0.06f));
+            var dia = TL(bug, "Dia", 293, 0, 84, 96); Poly(dia, Color.white).grad = new[] { Ink, Ink3 }; Img(TL(dia, "l", 0, 0, 1.5f, 96), new Color(1, 1, 1, 0.06f));
             Vector2[] bp = { new Vector2(19, -6), new Vector2(0, 13), new Vector2(-19, -6) };
             for (int i = 0; i < 3; i++)
             {
@@ -114,7 +117,7 @@ namespace HomerunKing.View
                 var o = Rect(b, "o", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(20, 20)); Img(o, new Color(1, 1, 1, 0.3f));
                 bases[i] = Img(Rect(b, "f", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(17, 17)), new Color(0.2f, 0.27f, 0.42f));
             }
-            var cnt = TL(bug, "Cnt", 377, 0, 120, 96); Poly(cnt, Ink2, 0, 0, 21, 0);
+            var cnt = TL(bug, "Cnt", 377, 0, 120, 96); Poly(cnt, Color.white, 0, 0, 21, 0).grad = new[] { Ink, Ink3 };
             string[] lab = { "B", "S", "O" }; int[] n = { 3, 2, 2 };
             for (int r = 0; r < 3; r++)
             {
@@ -123,6 +126,8 @@ namespace HomerunKing.View
                 dots[r] = new Image[n[r]];
                 for (int k = 0; k < n[r]; k++) { dots[r][k] = Img(TL(cnt, $"{lab[r]}{k}", 33 + k * 21, y + 1.5f, 15, 15), new Color(1, 1, 1, 0.15f), Circle); }
             }
+            Img(TL(bug, "gloss", 0, 0, 497, 1.5f), new Color(1, 1, 1, 0.22f)); // 위 테두리 광택
+            bugG = bug.gameObject.AddComponent<CanvasGroup>(); bugG.blocksRaycasts = false;
             var rt = TL(bug, "Rules", 486, 0, 66, 27); rulesTag = Poly(rt, Chalk, 7.5f, 0, 7.5f, 0); rulesT = Txt(Rect(rt, "t", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 1), new Vector2(80, 27)), "리얼", Black, 16, Ink, TextAnchor.MiddleCenter);
         }
         int[] emClub = { -1, -1 };
@@ -130,12 +135,12 @@ namespace HomerunKing.View
         {
             for (int i = 0; i < 2; i++)
             {
-                int ci = ClubOf(i); if (emClub[i] != ci) { emClub[i] = ci; Emblem.Set(em[i], ci); stripe[i].color = Emblem.TeamColor(ci); }
-                SetT(tName[i], Clubs.clubOf(ci).@short); tName[i].color = G.batTeam == (i == 0 ? "away" : "home") ? Bulb : Chalk;
+                int ci = ClubOf(i); if (emClub[i] != ci) { emClub[i] = ci; Emblem.Set(em[i], ci); var tc = Emblem.TeamColor(ci); rowBg[i].grad = new[] { Color.Lerp(tc, Ink, 0.55f), Color.Lerp(tc, Ink, 0.12f) }; rowBg[i].SetVerticesDirty(); }
+                SetT(tName[i], Clubs.clubOf(ci).@short); bool batting = G.batTeam == (i == 0 ? "away" : "home"); tName[i].color = Color.white; stripe[i].color = batting ? Bulb : new Color(0, 0, 0, 0);
                 if (G.score[i] > lastSc[i]) flashAt[i] = Time.time; lastSc[i] = G.score[i];
                 SetT(tScore[i], G.score[i].ToString());
                 float f = Time.time - flashAt[i]; float k = f < 0.385f ? 1 : Mathf.Clamp01(1 - (f - 0.385f) / 0.715f);
-                scoreBox[i].color = Color.Lerp(Ink3, Bulb, k); tScore[i].color = Color.Lerp(Chalk, Ink, k);
+                scoreBox[i].color = Color.Lerp(Ink, Bulb, k); tScore[i].color = Color.Lerp(Chalk, Ink, k);
             }
             SetT(innN, Derby ? "-" : G.inning.ToString()); SetT(innH, Derby ? "연습" : G.half == 0 ? "초" : "말");
             var occ = Occ(); for (int i = 0; i < 3; i++) bases[i].color = occ[i] ? Bulb : new Color(0.2f, 0.27f, 0.42f);
@@ -657,30 +662,38 @@ namespace HomerunKing.View
         void UpdateCast() { float a = Time.time - castAt; SetA(castG, G.phase == "over" ? 0 : a < 3.8f ? Mathf.Clamp01(a / 0.25f) : Mathf.Clamp01(1 - (a - 3.8f) / 0.25f)); }
 
         // ═════════ 타석 소개 ═════════
-        RectTransform wuR; CanvasGroup wuG; Text wuNo, wuNm, wuSt; Poly wuNoBg; RectTransform wuMain; float wuAt = -99;
+        RectTransform wuR, wuIn, wuMain; CanvasGroup wuG; Text wuNo, wuNm, wuSt, wuKick; Poly wuNoBg; Image wuLine; float wuAt = -99, wuW = 700;
         void BuildWalkup()
         {
-            wuR = TL(root, "Walkup", SIDE, TOP + 225, 600, 78); wuG = Group(wuR);
-            var no = TL(wuR, "no", 0, 0, 72, 78); wuNoBg = Poly(no, Chalk, 0, 0, 15, 0); wuNo = TTL(no, "t", 0, 0, 62, 78, "1", Num, 51, Ink, TextAnchor.MiddleCenter);
-            wuMain = TL(wuR, "main", 60, 0, 400, 78); Img(wuMain, Panel); wuMain.SetAsFirstSibling();
-            wuNm = TTL(wuMain, "n", 30, 9, 600, 36, "", Black, 28, Chalk); wuSt = TTL(wuMain, "s", 30, 45, 600, 24, "", Body, 18, Steel);
+            // 중계 로어서드: 팀 색 번호 블록 + 이름(큰 글씨) + 오늘 기록. 왼쪽에서 오른쪽으로 닦아내듯 열림(마스크)
+            wuR = Rect(root, "Walkup", Vector2.zero, Vector2.zero, new Vector2(SIDE + 6, 250), new Vector2(700, 132)); wuG = Group(wuR); wuR.gameObject.AddComponent<RectMask2D>();
+            wuIn = TL(wuR, "in", 0, 0, 1000, 132);
+            wuMain = TL(wuIn, "main", 96, 0, 600, 132); var mp = Poly(wuMain, Color.white, 0, 30, 0, 0); mp.horizontal = true; mp.grad = new[] { Ink, A(Ink2, 0.92f) };
+            wuLine = Img(Rect(wuMain, "line", Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(0, 5)), Bulb); wuLine.rectTransform.anchorMax = new Vector2(1, 0); wuLine.rectTransform.sizeDelta = new Vector2(-30, 5);
+            var no = TL(wuIn, "no", 0, 0, 124, 132); wuNoBg = Poly(no, Chalk, 0, 0, 28, 0); wuNo = TTL(no, "t", 0, 0, 106, 132, "1", Num, 88, Ink, TextAnchor.MiddleCenter); wuNo.fontStyle = FontStyle.Italic;
+            wuKick = TTL(wuMain, "k", 58, 12, 900, 28, "", Black, 20, Bulb); wuNm = TTL(wuMain, "n", 56, 36, 900, 62, "", Disp, 52, Color.white); wuSt = TTL(wuMain, "s", 58, 96, 900, 28, "", Body, 21, Soft);
         }
         void Walkup()
         {
             var b = G.batter; if (b == null || Derby) return;
-            bool me = b.id == GameDirector.ME;
-            wuNo.text = (b.slot > 0 ? b.slot : ((b.n - 1) % 9) + 1).ToString(); wuNoBg.color = me ? Bulb : Chalk;
-            wuNm.text = (me ? "내 타석 · " : "") + b.name;
-            var st = G.statList().FirstOrDefault(s => s.name == b.name);
+            bool me = b.id == GameDirector.ME; int ci = ClubOf(G.batTeam == "away" ? 0 : 1); var tc = Emblem.TeamColor(ci);
+            int slot = b.slot > 0 ? b.slot : ((b.n - 1) % 9) + 1;
+            wuNo.text = slot.ToString(); wuNoBg.color = me ? Bulb : tc; wuNo.color = me ? Ink : Color.white; wuLine.color = me ? Bulb : tc;
+            wuKick.text = (me ? "내 타석 · " : "") + $"{slot}번 타자 · {Clubs.clubOf(ci).name}" + (b.h == -1 ? " · 좌타" : " · 우타");
+            wuNm.text = b.name;
+            var st = G.statList().FirstOrDefault(x => x.name == b.name);
             string line = "오늘 첫 타석"; if (st != null && st.pa > 0) line = $"오늘 {st.pa - st.bb}타수 {st.h}안타" + (st.hr > 0 ? $" · {st.hr}홈런" : "") + (st.rbi > 0 ? $" · {st.rbi}타점" : "") + (st.bb > 0 ? $" · {st.bb}볼넷" : "");
-            var o = Occ(); int n = o.Count(x => x); if (n > 0) line += n == 3 ? " · 만루 찬스" : (o[1] || o[2]) ? " · 득점권" : "";
-            wuSt.text = line; float w = Mathf.Max(330, Mathf.Max(Measure(wuNm.text, Black, 28), Measure(line, Body, 18)) + 60); wuMain.sizeDelta = new Vector2(w, 78);
-            wuAt = Time.time;
+            var o = Occ(); int n = o.Count(x => x); if (n > 0) line += n == 3 ? " · 만루 찬스" : (o[1] || o[2]) ? " · 득점권 찬스" : "";
+            wuSt.text = line;
+            float w = Mathf.Max(460, Mathf.Max(Measure(wuNm.text, Disp, 52), Mathf.Max(Measure(wuKick.text, Black, 20), Measure(line, Body, 21))) + 110);
+            wuMain.sizeDelta = new Vector2(w, 132); wuW = 96 + w;
+            wuAt = Time.time; Sfx.Play("whoosh", 0.25f, 0);
         }
         void UpdateWalkup()
         {
-            float a = Time.time - wuAt; float v = a < 0.25f ? a / 0.25f : a > 3.8f ? Mathf.Clamp01(1 - (a - 3.8f) / 0.25f) : 1; SetA(wuG, v);
-            wuR.anchoredPosition = new Vector2(SIDE - 36 * (1 - EaseOutBack(Mathf.Clamp01(a / 0.35f))), -Mathf.Max(TOP + 225, muBottom + 12));
+            float a = Time.time - wuAt; float open = EaseOut(Mathf.Clamp01(a / 0.5f)), close = Mathf.Clamp01((a - 4.3f) / 0.35f);
+            SetA(wuG, a > 4.65f || G.phase == "over" ? 0 : 1);
+            wuR.sizeDelta = new Vector2(wuW * open * (1 - EaseOut(close)) + 0.01f, 132); wuIn.anchoredPosition = new Vector2(-40 * (1 - open), 0);
         }
 
         // ═════════ 이닝 종료 카드 ═════════
@@ -716,11 +729,12 @@ namespace HomerunKing.View
         }
 
         // ═════════ 결과 배너 (최소 표시 시간 큐) ═════════
-        RectTransform bnR; Poly bnBg; Text bnT; float bnAt = -99, bnDur; bool bnBig; readonly List<(string, bool, bool)> bnQ = new List<(string, bool, bool)>(); float bnFlushAt = -1; int lastMsgId = -1;
+        RectTransform bnR, bnSweep; Poly bnBg; Text bnT; float bnAt = -99, bnDur; bool bnBig; readonly List<(string, bool, bool)> bnQ = new List<(string, bool, bool)>(); float bnFlushAt = -1; int lastMsgId = -1;
         const float MIN = 1.1f;
         void BuildBanner()
         {
             bnR = Rect(root, "Banner", new Vector2(0.5f, 0.78f), new Vector2(0.5f, 1), Vector2.zero, new Vector2(600, 140)); bnBg = Poly(bnR, Ink); bnR.gameObject.AddComponent<RectMask2D>();
+            bnSweep = Rect(bnR, "sweep", new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(220, 400)); var sw = Poly(bnSweep, Color.white, 80, 0, 80, 0); sw.horizontal = true; sw.grad = new[] { new Color(1, 1, 1, 0), new Color(1, 1, 1, 0.4f), new Color(1, 1, 1, 0) };
             bnT = Txt(Rect(bnR, "t", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -2), new Vector2(2000, 200)), "", Disp, 134, Color.white, TextAnchor.MiddleCenter);
             bnR.gameObject.SetActive(false);
         }
@@ -743,6 +757,8 @@ namespace HomerunKing.View
             int fs = hr ? 200 : big ? 134 : 57; bnT.fontSize = fs; bnT.text = text;
             float w = Mathf.Min(1890, Measure(text, Disp, fs) + fs * 1.8f), h = fs * 1.38f; bnR.sizeDelta = new Vector2(w, h); bnBg.Set(fs * 0.45f, 0, fs * 0.45f, 0);
             On(bnR, true); if (big) Sfx.Play("ui_cue", 0.35f, 0);
+            float bw = w; Tween.Run(0.18f, 0.55f, u => bnSweep.anchoredPosition = new Vector2(Mathf.Lerp(-200, bw + 200, u), 0), Tween.InOutCubic, null, bnSweep);
+            if (big) Tween.Run(0.1f, 0.5f, u => { var s2 = Mathf.LerpUnclamped(hr ? 1.35f : 1.18f, 1, u); bnT.rectTransform.localScale = new Vector3(bnT.rectTransform.localScale.x, s2, 1); }, Tween.OutBack, null, bnT);
             if (big) CastLine(text);
         }
         void UpdateBanner()
@@ -752,7 +768,7 @@ namespace HomerunKing.View
             float a = Time.time - bnAt; bool on = a < bnDur && G.phase != "over"; On(bnR, on); if (!on) return;
             // 웹 bannerIn: 가운데서 좌우로 열리며(마스크) 기울기가 풀림 (.42s)
             float u = Mathf.Clamp01(a / 0.42f), k = Mathf.Max(0.002f, EaseOutBack(u, 1.1f));
-            bnR.localScale = new Vector3(k, 1, 1); bnT.rectTransform.localScale = new Vector3(1 / k, 1, 1);
+            bnR.localScale = new Vector3(k, 1, 1); bnT.rectTransform.localScale = new Vector3(1 / k, bnT.rectTransform.localScale.y, 1);
             float sk = bnT.fontSize * (0.45f + (1 - u) * 0.3f); bnBg.Set(sk, 0, sk, 0);
         }
 
@@ -834,6 +850,8 @@ namespace HomerunKing.View
             On(ovR, true);
             if (line[G.half].Count < G.inning) line[G.half].Add(G.halfRuns);
             bool derby = Derby; string me = myTeam; int mi = me == "away" ? 0 : 1;
+            Tween.Run(0, 0.55f, u => ovT.transform.localScale = Vector3.one * Mathf.LerpUnclamped(1.6f, 1, u), Tween.OutBack, null, ovT.transform);
+            Tween.SlideIn(ovFinal, new Vector2(0, -60), 0.25f, 0.5f); Tween.SlideIn(ovLine, new Vector2(0, -60), 0.4f, 0.5f);
             bool win = G.winner == me; string tone = derby ? "derby" : G.winner == null ? "draw" : win ? "win" : "lose";
             ovT.text = derby ? "더비 종료" : G.winner == null ? "무승부" : win ? "승리!" : "패배"; ovT.color = tone == "lose" ? Steel : tone == "draw" ? Chalk : Bulb;
             ovSub.text = derby ? "" : (G.walkoff ? "끝내기로 경기 종료" : G.mercy ? "콜드 게임" : $"{G.inning}회 경기 종료");
@@ -904,11 +922,34 @@ namespace HomerunKing.View
             switch (e.e)
             {
                 case "batterUp": Walkup(); break;
-                case "inningEnd": { int h = System.Convert.ToInt32(e["half"]), runs = System.Convert.ToInt32(e["runs"]); line[h].Add(runs); var sc = e["sc"] as int[] ?? new[] { G.score[0], G.score[1] }; if (!Derby) InnCard(System.Convert.ToInt32(e["inning"]), h, runs, sc); break; }
+                case "inningEnd": { int h = System.Convert.ToInt32(e["half"]), runs = System.Convert.ToInt32(e["runs"]); line[h].Add(runs); var sc = e["sc"] as int[] ?? new[] { G.score[0], G.score[1] }; if (!Derby) { innPend = (System.Convert.ToInt32(e["inning"]), h, runs, sc); innPendAt = Time.time + 0.6f; } break; }
+                case "gameEnd": GameSet(); break;
                 case "absReview": AbsReview(e); break;
                 case "hr": if (G.pitch != null) hrPid = G.pitch.id; hrEv.text = $"{e["ev"]}<size=26><color=#d6dbe6> km/h</color></size>"; hrLa.text = $"{e["la"]}<size=26><color=#d6dbe6> °</color></size>"; hrD.text = $"{e["dist"]}<size=26><color=#d6dbe6> m</color></size>"; hrAt = Time.time; break;
                 case "contact": if (e["grade"] as string == "perfect" && Time.time - fbAt < 0.5f) { fbT.color = Bulb; fbT.fontSize = 38; } break;
             }
+        }
+        // 공수 교대: 중계식 와이프 (끝난 이닝 득점 → 다음 공격 팀 · 점수). 경기가 끝나는 이닝이면 GAME SET 이 대신
+        (int inn, int half, int runs, int[] sc)? innPend; float innPendAt;
+        void InningStinger()
+        {
+            if (innPend == null || Time.time < innPendAt) return; var p = innPend.Value; innPend = null;
+            if (G.phase == "over") return;
+            int nextHalf = 1 - p.half, nextInn = p.half == 1 ? p.inn + 1 : p.inn; int bi = nextHalf == 0 ? 0 : 1, fi = 1 - bi;
+            var bc = Clubs.clubOf(ClubOf(bi)); var a = Clubs.clubOf(ClubOf(0)); var h = Clubs.clubOf(ClubOf(1));
+            string kick = $"{p.inn}회{(p.half == 0 ? "초" : "말")} 종료 · " + (p.runs > 0 ? $"이번 이닝 {p.runs}점" : "무득점");
+            Stinger.Play(kick, $"{nextInn}회{(nextHalf == 0 ? "초" : "말")}", $"{bc.name} 공격      {a.@short} {p.sc[0]} : {p.sc[1]} {h.@short}",
+                Color.Lerp(Emblem.TeamColor(ClubOf(fi)), Color.black, 0.3f), Ink, Emblem.TeamColor(ClubOf(bi)), null, 1.3f);
+        }
+        bool overReady; float overAt = -1;
+        void GameSet()
+        {
+            overAt = Time.time + 4f; // 이벤트가 안 와도 결과 화면은 뜨게
+            var a = Clubs.clubOf(ClubOf(0)); var h = Clubs.clubOf(ClubOf(1));
+            bool win = G.winner == myTeam; string title = Derby ? "DERBY OVER" : G.walkoff ? "WALK-OFF!" : "GAME SET";
+            int wi = G.winner == "home" ? 1 : 0;
+            Stinger.Play(Derby ? "HOME RUN DERBY" : "FINAL", title, Derby ? "" : $"{a.@short} {G.score[0]} : {G.score[1]} {h.@short}",
+                Ink, Color.Lerp(Emblem.TeamColor(ClubOf(1 - wi)), Color.black, 0.3f), win ? Bulb : Emblem.TeamColor(ClubOf(wi)), () => overReady = true, 1.4f);
         }
         void OnPitchSent(float lv)
         {
@@ -928,7 +969,8 @@ namespace HomerunKing.View
             UpdatePci(); UpdateBug(); UpdateMatchup(); UpdateRole(); UpdateCoach(); UpdateCue(); UpdatePtype(); UpdateChal();
             UpdateSwa(); UpdateHit(); UpdatePitchBar(); UpdateGauge(); UpdateMinimap(); UpdateAbs(); UpdateBunt(); UpdateHint(); UpdateCast();
             UpdateWalkup(); UpdateInnCard(); UpdateAbsRev(); UpdateBanner(); UpdateFb(); UpdateToast();
-            if (G.phase == "over" && !ovR.gameObject.activeSelf) ShowOver();
+            InningStinger();
+            if (G.phase == "over" && !ovR.gameObject.activeSelf && (overReady || (overAt > 0 && Time.time > overAt) || overAt < 0 && (overAt = Time.time + 4f) < 0)) ShowOver();
             bool hud = G.phase != "over"; On(bug, hud); On(mu, hud); On(roleBg, hud);
             Perf.Add("hud", sw.Elapsed.TotalMilliseconds);
         }
