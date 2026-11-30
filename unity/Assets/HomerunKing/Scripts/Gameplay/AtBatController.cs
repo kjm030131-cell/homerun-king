@@ -106,6 +106,8 @@ namespace HomerunKing
                     var tg = path.Target;
                     last = BattingModel.Swing(swingContact - arrive, new Vector2(tg.x - cursor.x, tg.y - cursor.y), swingPower);
                     swingAt = -2f; // 이번 투구 판정 끝
+                    if (last.contact) View.Sfx.Play(last.foul ? "bat_tip" : last.quality > 0.8f ? "bat_perfect" : last.quality > 0.5f ? "bat_good" : "bat_weak", 1f, 0.03f);
+                    else View.Sfx.Play("mitt_pop", 0.9f);
                     if (last.contact) { fly = BallPhysics.Launch(new Vector3(tg.x, tg.y, 0.2f), last.ev, last.launch, last.spray); phase = Phase.Batted; t0 = Time.time; msg = last.foul ? "파울" : ""; return; }
                     msg = "헛스윙"; strikes++;
                 }
@@ -114,6 +116,7 @@ namespace HomerunKing
             {
                 if (swingAt != -2f)
                 {
+                    View.Sfx.Play("mitt_pop", 1f);
                     var tg = path.Target;
                     bool strike = Field.Zone.Contains(new Vector2(tg.x, tg.y));
                     if (strike) { strikes++; msg = "스트라이크"; } else { balls++; msg = "볼"; }
@@ -130,13 +133,14 @@ namespace HomerunKing
             ball.position = fly.pos;
             float r = new Vector2(fly.pos.x, fly.pos.z).magnitude, phi = Field.Phi(fly.pos);
             bool fair = Mathf.Abs(phi) <= Field.Foul;
-            if (fair && r >= Field.FenceR(phi) && fly.pos.y > Field.WallHeight) { End($"홈런! {r:0}m", true); hr++; hits++; return; }
+            if (fair && r >= Field.FenceR(phi) && fly.pos.y > Field.WallHeight) { End($"홈런! {r:0}m", true); hr++; hits++; View.Sfx.Play("crowd_cheer", 1f, 0.02f); View.Sfx.Swell(0.9f, 4f); return; }
             if (fly.pos.y <= 0.0f)
             {
                 if (!fair || last.foul) { if (strikes < 2) strikes++; End("파울", false); return; }
                 // 간이 결과: 비거리·발사각으로 안타/아웃 (수비수 AI 이식 전 임시)
                 bool hit = (r > 70f && last.launch > 10f) || (last.launch < 12f && last.ev > 36f) || Random.value < 0.25f;
-                if (hit) { hits++; End(r > 90f ? $"2루타 {r:0}m" : $"안타 {r:0}m", true); }
+                View.Sfx.Play(Field.Phi(fly.pos) != 0 && r > 28 ? "bounce_grass" : "bounce_dirt", 0.7f);
+                if (hit) { View.Sfx.Play("crowd_cheer", 0.45f); hits++; End(r > 90f ? $"2루타 {r:0}m" : $"안타 {r:0}m", true); }
                 else { outs++; End(last.launch > 25f ? "뜬공 아웃" : last.launch < 5f ? "땅볼 아웃" : "직선타 아웃", true); }
             }
         }
@@ -151,7 +155,7 @@ namespace HomerunKing
 
         void CountCheck()
         {
-            if (strikes >= 3) { outs++; msg = "삼진!"; balls = strikes = 0; }
+            if (strikes >= 3) { outs++; msg = "삼진!"; View.Sfx.Play("crowd_groan", 0.5f); balls = strikes = 0; }
             if (balls >= 4) { msg = "볼넷"; balls = strikes = 0; }
             if (outs >= 3) outs = 0;
         }

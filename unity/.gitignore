@@ -22,3 +22,6 @@
 /Assets/HomerunKing/Generated.meta
 /Assets/HomerunKing/Scenes/
 /Assets/HomerunKing/Scenes.meta
+# 아트는 저장소 원본(assets-src, public/assets)에서 메뉴 HomerunKing/Art/설치 로 복사 · 바닥 텍스처는 tools/unity/bake_field.py
+/Assets/HomerunKing/Art/
+/Assets/HomerunKing/Art.meta
