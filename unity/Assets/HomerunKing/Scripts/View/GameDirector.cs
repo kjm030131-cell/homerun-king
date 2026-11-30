@@ -59,6 +59,7 @@ namespace HomerunKing.View
         void Update()
         {
             if (G == null) return;
+            if (Time.timeScale == 0) return; // Esc 일시정지
             float dt = Mathf.Min(Time.deltaTime, 0.05f);
             HandleInput();
             G.tick(dt);

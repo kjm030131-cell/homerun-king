@@ -27,7 +27,7 @@ namespace HomerunKing.View
             zone = ZoneView.Create(cv);
             BuildPci(); BuildBug(); BuildMatchup(); BuildRole(); BuildCoach(); BuildCue(); BuildPtype(); BuildChal();
             BuildSwa(); BuildHitInfo(); BuildPitchBar(); BuildGauge(); BuildMinimap(); BuildAbs(); BuildBunt();
-            BuildHint(); BuildCast(); BuildWalkup(); BuildInnCard(); BuildHrCard(); BuildBanner(); BuildFb(); BuildToast(); BuildAbsRev(); BuildOver();
+            BuildHint(); BuildCast(); BuildWalkup(); BuildInnCard(); BuildHrCard(); BuildBanner(); BuildFb(); BuildToast(); BuildAbsRev(); BuildOver(); BuildPause();
             if (D != null) { D.onEvent += OnEv; D.onSwing += OnSwing; D.onPitchSent += OnPitchSent; D.onFeedback += Feedback; }
         }
         void OnDestroy() { if (D != null) { D.onEvent -= OnEv; D.onSwing -= OnSwing; D.onPitchSent -= OnPitchSent; D.onFeedback -= Feedback; } }
@@ -875,6 +875,29 @@ namespace HomerunKing.View
             }
         }
 
+        // ═════════ Esc 일시정지 메뉴 ═════════
+        RectTransform psR; bool paused;
+        void BuildPause()
+        {
+            psR = Rect(root, "Pause", Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero); Fill(psR); Img(psR, new Color(5 / 255f, 10 / 255f, 26 / 255f, 0.78f)).raycastTarget = true;
+            Txt(Rect(psR, "T", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1000, 140)), "일시정지", Disp, 110, Chalk, TextAnchor.MiddleCenter);
+            PsButton("계속하기", 80, true, () => SetPause(false));
+            PsButton("다시 하기", -10, false, () => { SetPause(false); UnityEngine.SceneManagement.SceneManager.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name); });
+            PsButton("메뉴로", -100, false, () => { SetPause(false); UnityEngine.SceneManagement.SceneManager.LoadScene("Menu"); });
+            Txt(Rect(psR, "H", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -190), new Vector2(1000, 30)), "Esc = 계속", Body, 19, Steel, TextAnchor.MiddleCenter);
+            psR.gameObject.SetActive(false);
+        }
+        void PsButton(string label, float y, bool go, System.Action click)
+        {
+            var r = Rect(psR, label, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(420, 72)); Poly(r, go ? Bulb : Panel, 12, 0, 12, 0); var img = r.GetComponent<Image>(); img.raycastTarget = true;
+            if (!go) Frame(r, 1.5f, Line2);
+            Txt(Rect(r, "t", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(420, 72)), label, Black, 28, go ? Ink : Chalk, TextAnchor.MiddleCenter);
+            var b = r.gameObject.AddComponent<Button>(); b.targetGraphic = img; var cb = b.colors; cb.highlightedColor = new Color(1.15f, 1.15f, 1.15f); cb.pressedColor = new Color(0.8f, 0.8f, 0.8f); b.colors = cb;
+            b.onClick.AddListener(() => { Sfx.Play("ui_select", 0.6f, 0); click(); });
+        }
+        void SetPause(bool on) { paused = on; Time.timeScale = on ? 0 : 1; AudioListener.pause = on; On(psR, on); }
+        void OnDisable() { if (paused) { Time.timeScale = 1; AudioListener.pause = false; } }
+
         // ═════════ 이벤트 ═════════
         void OnEv(GameEvent e)
         {
@@ -898,6 +921,8 @@ namespace HomerunKing.View
         void Update()
         {
             if (G == null || G.phase == "lobby") return;
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && G.phase != "over") SetPause(!paused);
+            if (paused) return;
             TrackSeq();
             UpdatePci(); UpdateBug(); UpdateMatchup(); UpdateRole(); UpdateCoach(); UpdateCue(); UpdatePtype(); UpdateChal();
             UpdateSwa(); UpdateHit(); UpdatePitchBar(); UpdateGauge(); UpdateMinimap(); UpdateAbs(); UpdateBunt(); UpdateHint(); UpdateCast();
