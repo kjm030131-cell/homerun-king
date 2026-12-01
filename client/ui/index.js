@@ -173,7 +173,7 @@ export function createUI(ctx) {
     paintPreset();
   };
   // 빠른 설정: 누르면 해당 값으로 맞춤 (그대로 '플레이 볼' 누르면 됨)
-  const PRESETS = { quick: { mode: 'game', inn: 3 }, full: { mode: 'game', inn: 9 }, derby: { mode: 'derby', inn: 3 }, practice: { mode: 'practice' } };
+  const PRESETS = { quick: { mode: 'game', inn: 3 }, full: { mode: 'game', inn: 9 }, derby: { mode: 'derby', inn: 3 }, practice: { mode: 'practice' }, makyu: { mode: 'makyu', inn: 3 } };
   function paintPreset() {
     const m = segVal('oMode'), inn = +segVal('oInn');
     document.querySelectorAll('#oPresets button').forEach((b) => { const p = PRESETS[b.dataset.p]; b.classList.toggle('on', p.mode === m && (p.inn == null || p.inn === inn)); });
@@ -211,12 +211,12 @@ export function createUI(ctx) {
   // ── 방 만들기 ──
   $('bCreate').onclick = () => { if (!getName()) return; ctx.unlockAudio(); setSeg('cRules', cfg.rules); cDefaults(cfg.rules); $('cName').value = `${ctx.myName}의 방`; setTimeout(cPaint, 0); openModal('createM'); };
   // 규칙을 바꾸면 그 모드 기본값으로 (이닝은 shared/rules.js RULES.innings — 리얼 9, 캐주얼 3)
-  const cDefaults = (r) => { setSeg('cHit', r === 'casual' ? 0 : 1); if (segVal('cMode') === 'game') $('cInn').value = String(RULES[r].innings); };
+  const cDefaults = (r) => { setSeg('cHit', r === 'casual' ? 0 : 1); if (segVal('cMode') !== 'derby') $('cInn').value = String(RULES[r].innings); };
   $('cRules').addEventListener('change', (e) => cDefaults(e.detail));
   $('cMode').addEventListener('change', (e) => { $('cInn').value = e.detail === 'derby' ? '10' : '3'; });
   $('cSize').addEventListener('change', (e) => show('cMaxWrap', e.detail === '0'));
   // [ui] 방 만들기 빠른 설정
-  const CPRE = { quick: { mode: 'game', inn: '3', size: '2' }, full: { mode: 'game', inn: '9', size: '3' }, duel: { mode: 'game', inn: '3', size: '1' }, derby: { mode: 'derby', inn: '10', size: '0' } };
+  const CPRE = { quick: { mode: 'game', inn: '3', size: '2' }, full: { mode: 'game', inn: '9', size: '3' }, duel: { mode: 'game', inn: '3', size: '1' }, derby: { mode: 'derby', inn: '10', size: '0' }, makyu: { mode: 'makyu', inn: '3', size: '1' } };
   const cPaint = () => document.querySelectorAll('#cPresets button').forEach((b) => { const p = CPRE[b.dataset.p]; b.classList.toggle('on', p.mode === segVal('cMode') && p.inn === $('cInn').value && p.size === segVal('cSize')); });
   document.querySelectorAll('#cPresets button').forEach((b) => (b.onclick = () => {
     const p = CPRE[b.dataset.p]; setSeg('cMode', p.mode); $('cInn').value = p.inn; setSeg('cSize', p.size); show('cMaxWrap', p.size === '0'); cPaint(); replay(b, 'tap');
@@ -227,7 +227,7 @@ export function createUI(ctx) {
     try {
       const r = await fetch('/api/new', { method: 'POST' }); const j = await r.json();
       const mode = segVal('cMode'), n = +$('cInn').value;
-      pendingSettings = { rules: segVal('cRules') || cfg.rules, name: $('cName').value.trim(), mode, innings: mode === 'game' ? Math.min(9, n) : 3, derbyOuts: mode === 'derby' ? n : 10, max: +$('cMax').value, size: +segVal('cSize'), tod: segVal('cTod'), hitEase: +segVal('cHit'), pw: $('cPw').value, pub: segVal('cPub') === '1', timeLim: +segVal('cTime') || 0, mo: +segVal('cMo') || 0 };
+      pendingSettings = { rules: segVal('cRules') || cfg.rules, name: $('cName').value.trim(), mode, innings: mode !== 'derby' ? Math.min(9, n) : 3, derbyOuts: mode === 'derby' ? n : 10, max: +$('cMax').value, size: +segVal('cSize'), tod: segVal('cTod'), hitEase: +segVal('cHit'), pw: $('cPw').value, pub: segVal('cPub') === '1', timeLim: +segVal('cTime') || 0, mo: +segVal('cMo') || 0 };
       enterRoom(j.code);
     } catch { showErr('서버에 연결할 수 없어. 잠시 뒤 다시 해봐'); }
   };
@@ -277,7 +277,7 @@ export function createUI(ctx) {
       rooms.sort((a, b) => (rulesOf(b) === cfg.rules) - (rulesOf(a) === cfg.rules) || (a.phase === 'lobby' ? -1 : 1) - (b.phase === 'lobby' ? -1 : 1));
       $('rlist').innerHTML = rooms.map((x) => {
         const ru = rulesOf(x), wait = x.phase === 'lobby';
-        return `<button class="ritem ${wait ? '' : 'live'}" data-code="${esc(x.code)}" data-locked="${x.locked ? 1 : 0}"><span class="rr ${ru}">${RULES_KO[ru]}</span><b>${esc(x.name)}${x.locked ? ' <i class="lock">비밀번호</i>' : ''}</b><span class="tag">${x.mode === 'derby' ? '홈런 더비' : '정규 경기'}</span><span class="tag st">${wait ? '대기 중' : x.mode === 'game' ? `${x.inn}회 진행 중` : '진행 중'}</span><span class="cnt"><b>${x.players}</b>/${x.max}</span></button>`;
+        return `<button class="ritem ${wait ? '' : 'live'}" data-code="${esc(x.code)}" data-locked="${x.locked ? 1 : 0}"><span class="rr ${ru}">${RULES_KO[ru]}</span><b>${esc(x.name)}${x.locked ? ' <i class="lock">비밀번호</i>' : ''}</b><span class="tag">${x.mode === 'derby' ? '홈런 더비' : x.mode === 'makyu' ? '마구 대결' : '정규 경기'}</span><span class="tag st">${wait ? '대기 중' : x.mode === 'game' || x.mode === 'makyu' ? `${x.inn}회 진행 중` : '진행 중'}</span><span class="cnt"><b>${x.players}</b>/${x.max}</span></button>`;
       }).join('');
       $('rlist').querySelectorAll('.ritem').forEach((b) => (b.onclick = () => { if (!getName()) return; b.dataset.locked === '1' ? openPw(b.dataset.code) : enterRoom(b.dataset.code); }));
     } catch { if (!quiet) $('rlist').innerHTML = EMPTY_ART + '<b>방 목록을 불러오지 못했어</b>인터넷 연결을 확인하고 새로고침을 눌러줘</div>'; }

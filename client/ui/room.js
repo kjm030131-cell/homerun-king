@@ -32,7 +32,9 @@ const PRESETS = {
   full: { mode: 'game', innings: 9, lineup: 'nine' },
   duel: { mode: 'game', innings: 3, size: 1, pitRot: 'batter' },
   derby: { mode: 'derby', derbyOuts: 10 },
+  makyu: { mode: 'makyu', innings: 3, size: 1, pitRot: 'inning' }, // [makyu] 마구 대결
 };
+const modeOf = (st) => (st.mkp ? 'makyu' : st.practice ? 'derby' : st.mode);
 
 export function renderRoom(lobby, myId, send) {
   const isHost = lobby.host === myId;
@@ -61,7 +63,7 @@ export function renderRoom(lobby, myId, send) {
   setSeg('sRules', rules);
   setSeg('sSize', st.size || 0); setSeg('sPit', st.pitRot || 'inning'); setSeg('sLine', st.lineup || 'humans'); setSeg('sFld', st.fieldCtl || 'auto');
   setSeg('sTod', st.tod || 'night'); setSeg('sHit', st.hitEase ?? 1); setSeg('sTime', st.timeLim || 0);
-  setSeg('sMode', st.practice ? 'derby' : st.mode); setSeg('sInn', st.innings); setSeg('sOuts', st.derbyOuts); setSeg('sDiff', st.diff); setSeg('sPub', st.pub ? 1 : 0);
+  setSeg('sMode', modeOf(st)); setSeg('sInn', st.innings); setSeg('sOuts', st.derbyOuts); setSeg('sDiff', st.diff); setSeg('sPub', st.pub ? 1 : 0);
   show('sMaxWrap', !st.size);
   for (const [id, v] of [['sName', st.name], ['sTA', st.teams[0]], ['sTH', st.teams[1]]]) if (document.activeElement !== $(id)) $(id).value = v;
   $('sMax').value = String(st.max);
@@ -70,7 +72,7 @@ export function renderRoom(lobby, myId, send) {
   for (const id of ['sName', 'sTA', 'sTH', 'sMax', 'sPw']) $(id).disabled = !isHost;
   show('hostOnly', !isHost);
   show('sPresets', isHost);
-  document.querySelectorAll('#sPresets button').forEach((b) => { const p = PRESETS[b.dataset.p]; b.classList.toggle('on', !!p && Object.entries(p).every(([k, v]) => (k === 'mode' ? (st.practice ? 'derby' : st.mode) : st[k]) === v)); });
+  document.querySelectorAll('#sPresets button').forEach((b) => { const p = PRESETS[b.dataset.p]; b.classList.toggle('on', !!p && Object.entries(p).every(([k, v]) => (k === 'mode' ? modeOf(st) : st[k]) === v)); });
   if (me) { $('myBo').value = String(me.bo || 0); $('myPos').value = me.pos; $('bReady').textContent = me.ready ? '준비 취소' : '준비'; $('bReady').classList.toggle('on', !!me.ready); }
   show('bReady', !!me && me.team !== 'spec');
   show('bStart', isHost);

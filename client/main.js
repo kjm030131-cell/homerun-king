@@ -8,6 +8,7 @@ import {
 import { Player, UNIFORMS, setFaceTextures } from './player.js';
 import { loadSkin, attachSkin, syncAllSkins } from './skinned.js';
 import { Replay } from './replay.js';
+import { createMakyuDraw } from './game/makyu.js'; // [makyu] 마구 대결: 선 그리기 투구
 import { makeActor, usingNewCharacter } from './anim/actor.js'; // [anim] ([qa] usingNewCharacter: 팀 캐시 확인용)
 import { CLUBS, clubOf, emblemURL, uniformsFor } from './emblem.js';
 import { TEX_AVG, FACE_SKINS } from './texinfo.js';
@@ -718,6 +719,7 @@ canvas.addEventListener('pointerdown', (e) => {
   mouseRaw.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (screen !== 'game' || !S) return;
   if (replay.active) { replay.stop(); return; }
+  if (makyuTurn()) { if (intro) endIntro(); mkDraw().down(e, onMakyuDrawn); return; } // [makyu] 투수 차례: 한붓 그리기
   if (intro && !getRole().pitcher) { endIntro(); return; }
   const role = getRole();
   if (S.mo) return; // [motion] 모션 플레이 경기: 클릭으로 스윙·투구 안 함 — 핸드폰·웹캠 동작으로만
@@ -803,8 +805,20 @@ function gaugeLevel(t) {
   if (u <= GAUGE_MAX) return u;
   return Math.max(0, GAUGE_MAX - (u - GAUGE_MAX));
 }
+// [makyu] 마구 대결: 사람 투수는 게이지·구종 대신 화면에 선을 그려서 던짐 (client/game/makyu.js)
+let _mkDraw = null;
+const mkDraw = () => (_mkDraw ||= createMakyuDraw({ camera }));
+function makyuTurn() { if (!S || !S.mkp || S.mo || S.ph !== 'pitch' || camRig.peek) return false; return getRole().pitcher; }
+function onMakyuDrawn(r) {
+  if (r.err) { feedback(r.err, '#ff8a80'); return; }
+  if (!S || S.ph !== 'pitch' || !net) return;
+  net.send({ t: 'mpitch', pts: r.pts, dur: r.dur });
+  feedback(`마구! ~${r.kmh}km/h`, '#d58bff');
+  bus.emit('ui:click'); // [audio]
+}
 function pitchClick() {
   if (!S || S.ph !== 'pitch') return;
+  if (S.mkp && !S.mo) return; // [makyu] 마구 대결은 그려서 던짐
   if (intro) endIntro(); // 컷씬 중에도 바로 던질 수 있게
   if (!gauge) {
     const a = (camMode !== 'intro' && aimPoint()) || [0, 0.8];
@@ -1634,6 +1648,7 @@ const RNOW = (window.__RNOW = performance.now.bind(performance)); // 가상 시�
 const PF = (k) => { const P = window.__prof; if (!P) return; const t = RNOW(); P.cur[k] = (P.cur[k] || 0) + t - P.t; P.t = t; }; // [perf] window.__prof = { t, cur, top } 로 켜면 프레임 구간별 시간
 function frameBody(now, manual) {
   const PR = window.__prof; if (PR) { PR.t = RNOW(); PR.t0 = PR.t; PR.cur = {}; }
+  if (S && S.mkp) mkDraw().setActive(screen === 'game' && makyuTurn()); else if (_mkDraw) _mkDraw.setActive(false); // [makyu] 시작점 안내
   try { frameBody2(now, manual); } finally { if (PR) { const tot = RNOW() - PR.t0; if (tot > (PR.th || 25)) { PR.top.push([Math.round(tot), S && S.ph, Object.entries(PR.cur).filter((e) => e[1] > 3).map((e) => e[0] + ':' + Math.round(e[1])).join(' ')]); PR.top.sort((a, b) => b[0] - a[0]); PR.top.length = Math.min(PR.top.length, 15); } } }
 }
 function frameBody2(now, manual) {
