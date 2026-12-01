@@ -8,37 +8,40 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from({ length: 4 }, () => CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0]).join('');
 const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
+// [net 12-01] 방·핸드폰 중계·유니티 대전 DO 를 동북아(일본·한국) 데이터센터에 만들기.
+//  예전엔 힌트 없이 '처음 접속한 곳 근처'에 만들었는데, 한국 접속이 홍콩 쪽으로 잡혀 핑이 높았음(12-01 피드백).
+//  apac-ne = Cloudflare 2026-06 추가된 동북아 힌트. 힌트는 그 DO 를 처음 만들 때만 적용(이미 있는 로비는 그대로)
+const HINT = { locationHint: 'apac-ne' };
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     const p = url.pathname;
     if (p === '/api/new' && req.method === 'POST') return json({ code: newCode() });
-    if (p === '/api/stats') return env.LOBBY.get(env.LOBBY.idFromName('main'), { locationHint: 'apac' }).fetch('https://lobby/stats?n=' + encodeURIComponent(url.searchParams.get('n') || ''));
-    if (p === '/api/rooms') return env.LOBBY.get(env.LOBBY.idFromName('main'), { locationHint: 'apac' }).fetch('https://lobby/list');
+    if (p === '/api/stats') return env.LOBBY.get(env.LOBBY.idFromName('main'), HINT).fetch('https://lobby/stats?n=' + encodeURIComponent(url.searchParams.get('n') || ''));
+    if (p === '/api/rooms') return env.LOBBY.get(env.LOBBY.idFromName('main'), HINT).fetch('https://lobby/list');
     let m = p.match(/^\/api\/room\/([A-Za-z0-9]{4})$/);
     if (m) {
       const code = m[1].toUpperCase();
-      // [net] 위치 힌트(apac) 없이: 방은 처음 만든 사람(한국) 가까운 데이터센터에 생김 — apac 힌트는 싱가포르 등 먼 곳에 잡힐 수 있었음
-      return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request('https://room/info', { headers: { 'x-room': code } }));
+      return env.ROOMS.get(env.ROOMS.idFromName(code), HINT).fetch(new Request('https://room/info', { headers: { 'x-room': code } }));
     }
     // [motion] 핸드폰 컨트롤러 ↔ PC 중계 (방 코드와 따로, 6자리)
     m = p.match(/^\/ws\/pad\/([A-Za-z0-9]{6})$/);
     if (m) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
-      return env.PADS.get(env.PADS.idFromName(m[1].toUpperCase())).fetch(req);
+      return env.PADS.get(env.PADS.idFromName(m[1].toUpperCase()), HINT).fetch(req);
     }
     // [unity] 유니티 1:1 대전 중계: /ws/duel/CODE?r=h(방장)|g(참가)
     m = p.match(/^\/ws\/duel\/([A-Za-z0-9]{4})$/);
     if (m) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
-      return env.DUELS.get(env.DUELS.idFromName(m[1].toUpperCase())).fetch(req);
+      return env.DUELS.get(env.DUELS.idFromName(m[1].toUpperCase()), HINT).fetch(req);
     }
     m = p.match(/^\/ws\/([A-Za-z0-9]{4})$/);
     if (m) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
       const code = m[1].toUpperCase();
       const h = new Headers(req.headers); h.set('x-room', code);
-      return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(new Request(req.url, { headers: h }));
+      return env.ROOMS.get(env.ROOMS.idFromName(code), HINT).fetch(new Request(req.url, { headers: h }));
     }
     return env.ASSETS.fetch(req);
   },
@@ -109,7 +112,7 @@ export class Room {
   // 경기 끝: 사람 선수 기록을 통산 기록 저장소(로비)로
   async saveCareer(sum) {
     if (!sum || !Object.keys(sum).length) return;
-    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName('main'), { locationHint: 'apac' });
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName('main'), HINT);
     try { await lobby.fetch('https://lobby/stats', { method: 'POST', body: JSON.stringify(sum) }); } catch (e) { console.error('career', e); }
   }
   async report(force) {
@@ -118,7 +121,7 @@ export class Room {
     if (!force && !this.dirty && now - this.lastReport < 30000) return;
     if (!force && now - this.lastReport < 1000) return;
     this.dirty = false; this.lastReport = now;
-    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName('main'), { locationHint: 'apac' });
+    const lobby = this.env.LOBBY.get(this.env.LOBBY.idFromName('main'), HINT);
     const body = this.socks.size && this.game.set.pub ? { code: this.code, info: this.info() } : { code: this.code, remove: true };
     try { await lobby.fetch('https://lobby/update', { method: 'POST', body: JSON.stringify(body) }); } catch (e) { console.error('report', e); }
   }
