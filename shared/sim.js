@@ -91,6 +91,7 @@ export const PITCHES = {
   CH: { name: '체인지업', v: 129, brk: [0.38, -0.64], k: 2.6, col: '#5be08f' },
   SP: { name: '스플리터', v: 137, brk: [0.04, -0.95], k: 3.4, col: '#ffd23a' },
   BP: { name: '배팅볼', v: 112, brk: [0, -0.12], k: 2.0, col: '#ffffff' },
+  MK: { name: '마구', v: 130, brk: [0, 0], k: 2.0, col: '#d58bff' }, // [makyu] 투수가 그린 궤적 (p.path)
 };
 export const PITCH_KEYS = ['FB', 'TS', 'SL', 'CB', 'CH', 'SP'];
 // [pitch] 사람 투수 제구 (11-19 '친구랑 1대1 하면 볼/스트라이크 구분이 안 된다'): 예전 사람 투수 오차는 σ 1.3~1.8cm(퍼펙트 게이지)라
@@ -136,6 +137,7 @@ function aimThrow(b, x, z, T) {
 // ═════════════ 투구 궤적 ═════════════
 // 겉보기 목표(목표-변화량)로 직선 진행하다 s^2로 꺾여 실제 목표에 도달 (늦게 꺾이는 변화구)
 export function pitchPos(p, s) {
+  if (p.path) return pathPos(p.path, s); // [makyu] 그린 궤적
   const ax = p.tx - p.bx, ay = p.ty - p.by;
   const k = p.k || 2, e = s > 0 ? Math.pow(s, k) : 0;
   // 느린 공은 홈 근처에서 더 감속(체감) — z는 살짝 비선형
@@ -146,6 +148,51 @@ export function pitchPos(p, s) {
     RELEASE[2] * (1 - zs),
   ];
 }
+// ═════════════ [makyu] 마구 투구: 투수가 그린 한붓 선 = 공 궤적 (방 설정 mkp) ═════════════
+// path = 시간 균등 샘플 [[x,y,z], ...] (릴리스 → 홈플레이트, z 는 단조 감소). s = 비행 시간 비율(0~1, 1 넘으면 마지막 방향으로 계속)
+export function pathPos(P, s) {
+  const n = P.length - 1;
+  if (s >= 1) { const a = P[n], b = P[n - 1], k = (s - 1) * n; return [a[0] + (a[0] - b[0]) * k, a[1] + (a[1] - b[1]) * k, a[2] + (a[2] - b[2]) * k]; }
+  const f = Math.max(0, s) * n, i = Math.min(n - 1, Math.floor(f)), t = f - i;
+  const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(n, i + 2)];
+  const t2 = t * t, t3 = t2 * t, o = [0, 0, 0];
+  for (let k = 0; k < 3; k++) o[k] = 0.5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3); // Catmull-Rom
+  return o;
+}
+export const MK_N = 33; // 궤적 샘플 수
+// 그린 시간(초) → 비행 시간: 빨리 그릴수록 빠른 공 (0.42초 ≈ 158km/h ~ 1.05초 ≈ 63km/h, 직선 기준)
+export const mkFlightT = (dur) => clamp(0.3 + clamp(Number(dur) || 0.8, 0.12, 3) * 0.42, 0.42, 1.05);
+// 들어온 궤적 정리: 샘플 수 고정, 숫자·범위 검사, z 단조 감소(릴리스 → 0), 시작점을 릴리스 지점으로 서서히 붙임
+export function cleanPath(raw) {
+  if (!Array.isArray(raw) || raw.length < 4 || raw.length > 200) return null;
+  const pts = raw.map((q) => (Array.isArray(q) ? q.slice(0, 3).map(Number) : [NaN])).filter((q) => q.length === 3 && q.every(isFinite));
+  if (pts.length < 4) return null;
+  const out = [];
+  for (let i = 0; i < MK_N; i++) {
+    const f = i / (MK_N - 1) * (pts.length - 1), j = Math.min(pts.length - 2, Math.floor(f)), t = f - j, a = pts[j], b = pts[j + 1];
+    out.push([clamp(a[0] + (b[0] - a[0]) * t, -4, 4), clamp(a[1] + (b[1] - a[1]) * t, 0.03, 4), clamp(a[2] + (b[2] - a[2]) * t, 0, RELEASE[2])]);
+  }
+  out[0][2] = RELEASE[2]; out[MK_N - 1][2] = 0;
+  for (let i = 1; i < MK_N; i++) out[i][2] = Math.min(out[i - 1][2], out[i][2]);
+  const ox = RELEASE[0] - out[0][0], oy = RELEASE[1] - out[0][1];
+  for (let i = 0; i < MK_N; i++) { const w = Math.max(0, 1 - i / (MK_N * 0.35)) ** 2; out[i][0] = r2(out[i][0] + ox * w); out[i][1] = r2(out[i][1] + oy * w); out[i][2] = r2(out[i][2]); }
+  return out;
+}
+// CPU 타자 예측: 비행 sr 지점까지 본 위치·속도·가속도로 홈 도착 [x, y, 시각 오차(초, + = 늦게 올 줄 앎)]
+export function mkPredict(p, sr) {
+  const h = 0.05, a = pathPos(p.path, sr), b = pathPos(p.path, sr - h), c = pathPos(p.path, sr - 2 * h);
+  const v = [0, 1, 2].map((k) => (a[k] - b[k]) / h), ac = [0, 1, 2].map((k) => (a[k] - 2 * b[k] + c[k]) / (h * h));
+  let ks = v[2] < -1e-3 ? -a[2] / v[2] : 3;
+  if (Math.abs(ac[2]) > 1e-3) { const A = 0.5 * ac[2], disc = v[2] * v[2] - 4 * A * a[2]; if (disc >= 0) { const r = (-v[2] - Math.sqrt(disc)) / (2 * A); if (r > 0 && r < 3) ks = r; } }
+  ks = clamp(ks, 0, 3);
+  return [a[0] + v[0] * ks + 0.5 * ac[0] * ks * ks, a[1] + v[1] * ks + 0.5 * ac[1] * ks * ks, (sr + ks - 1) * p.T];
+}
+// CPU 타자가 마구를 보는 눈 (난이도별): read = 몇 % 지점에서 처음 판단, react = 도착 몇 초 전까지 다시 보고 고침, adj = 고치는 정도, skill = 스윙 오차, trust = 예측이 존 밖이어도 존 쪽으로 걷어내기
+export const MK_EYE = [
+  { read: 0.42, react: 0.27, adj: 0.2, skill: 1.4, chase: 0.42, trust: 0.15 },
+  { read: 0.56, react: 0.2, adj: 0.55, skill: 1.0, chase: 0.32, trust: 0.35 },
+  { read: 0.66, react: 0.15, adj: 0.75, skill: 0.75, chase: 0.22, trust: 0.5 },
+];
 export function inZone(x, y) {
   return x >= ZONE.x0 - BALL_R && x <= ZONE.x1 + BALL_R && y >= ZONE.y0 - BALL_R && y <= ZONE.y1 + BALL_R;
 }
@@ -439,6 +486,7 @@ export function cpuBats(club, team, slot) { const k = ((club | 0) * 7 + slot * 5
 export const DEFAULT_SETTINGS = {
   name: '', mode: 'game', innings: 3, derbyOuts: 10, diff: 1, max: 12, pub: true, teams: [CLUBS[0].name, CLUBS[1].name],
   size: 0, // 팀당 인원 제한 (0=자유, 1·2·3 = 1:1·2:2·3:3)
+  mkp: false, // [makyu] 마구 투구: 사람 투수는 선을 그려서 던짐(게이지·구종 대신)
   lineup: 'humans', // humans: 사람만 돌아가며 타격 · nine: 9인 타순(빈 타순은 CPU)
   mo: 0, // [motion] 0 일반(키보드·마우스) · 1 모션 플레이(핸드폰·웹캠으로 투구+타격) · 2 스크린야구(타격만, 투구·수비 CPU) · 3 배팅만(내 타석만, 상대 공격은 건너뜀)
   pitRot: 'inning', // inning: 이닝마다 투수 교대 · batter: 타자마다 교대 · fixed: 고정 · cpu: CPU 투수
@@ -602,6 +650,7 @@ export class Game {
         if (host && this.phase !== 'lobby') this.toLobby();
         break;
       case 'pitch': this.onPitch(id, m); break;
+      case 'mpitch': this.onMakyuPitch(id, m); break; // [makyu]
       case 'swing': this.onSwing(id, m); break;
       case 'autoD': { const pl = this.players.get(id); if (pl) pl.autoD = !!m.on; break; } // [motion]
       case 'chk': { const p = this.pitch; if (this.phase === 'pitching' && p && this.batter && this.batter.id === id && !p.swung) p.chk = 1; break; } // [motion] 체크스윙
@@ -628,7 +677,10 @@ export class Game {
     const s = this.set;
     if (typeof m.name === 'string') s.name = m.name.trim().slice(0, 24);
     if (m.mode === 'game' || m.mode === 'derby') { s.mode = m.mode; s.practice = false; }
+    if (m.mode === 'game' || m.mode === 'derby' || m.mode === 'practice') s.mkp = false;
     if (m.mode === 'practice') { s.mode = 'derby'; s.practice = true; } // 타격 연습 = 끝없는 더비 + 실전 구종
+    if (m.mode === 'makyu') { s.mode = 'game'; s.practice = false; s.mkp = true; } // [makyu] 마구 대결 = 경기 엔진 + 투수는 선을 그려서 던짐
+    if (m.mkp != null && m.mode == null) s.mkp = !!m.mkp && s.mode === 'game'; // [makyu]
     if (m.innings != null) s.innings = clamp(m.innings | 0, 1, 9);
     if (m.derbyOuts != null) s.derbyOuts = clamp(m.derbyOuts | 0, 3, 20);
     if (m.diff != null) s.diff = clamp(m.diff | 0, 0, 2);
@@ -940,7 +992,7 @@ export class Game {
     this.backUntil = this.now + 4.5; // 이때까지 못 오면 남은 거리만 맞춤
     this.runners = this.runners.filter((r) => !r.out && !r.scored && !r.trot).map((r) => ({ ...r, b: r.target, start: r.target, forced: false, mustReturn: false, manual: 0, steal: false, trot: false }));
     const pc = this.pitcherCtrl();
-    this.pitchDeadline = this.now + (this.isLive(pc) ? 15 : this.mode === 'derby' ? 1.0 : rand(1.4, 2.3));
+    this.pitchDeadline = this.now + (this.isLive(pc) ? (this.set.mkp ? 25 : 15) : this.mode === 'derby' ? 1.0 : rand(1.4, 2.3));
     this.pickTried = false;
     this.pitchReady = this.now + COMMAND.ready; this.pendPitch = null; // [pitch]
     if (this.mode === 'game' && this.balls === 0 && this.strikes === 0 && !this.isLive(pc)) this.pitchDeadline += 2.0; // 타자 등장 컷씬 시간
@@ -967,6 +1019,49 @@ export class Game {
     this._quick = !!(m.q && this.set.mo); // [11-24] 모션 투구: 팔을 휘두른 순간 = 스트라이드 시작 → 0.4초 뒤 릴리스 (예전엔 그때부터 와인드업 1.85초라 한참 뒤에 던졌음)
     this.throwPitch(type, Number(m.tx) || 0, Number(m.ty) || 0.8, clamp(Number(m.power) || 0.8, 0, 1.15), true);
     this._quick = false;
+  }
+
+  // ───────── [makyu] 마구 투구 (방 설정 mkp): 투수가 그린 선대로 공이 날아감. 타자는 평소처럼 PCI·타이밍으로 침 ─────────
+  onMakyuPitch(id, m) {
+    if (!this.set.mkp || this.mode !== 'game' || this.phase !== 'pitch' || this.pitcherCtrl() !== id) return;
+    if (this.now < (this.pitchReady || 0)) { this.pendPitch = { id, m: { ...m, t: 'mpitch' } }; return; } // 퀵 피치 금지(타자 준비 시간)
+    this.pendPitch = null;
+    const path = cleanPath(m.pts);
+    if (!path) return;
+    this.snapBattery();
+    const T = mkFlightT(m.dur), n = path.length - 1, end = path[n];
+    let len = 0; for (let i = 1; i <= n; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]);
+    const st = this.stamina(); st.sta = Math.max(0, st.sta - 1.4 * this.R.staminaMul); st.pc++;
+    const t0 = this.now + WINDUP;
+    this.pitch = { id: ++this.seq, type: 'MK', path, tx: r2(end[0]), ty: r2(end[1]), bx: 0, by: 0, k: 2, dc: 0, t0: r2(t0), T: Math.round(T * 1000) / 1000, kmh: Math.round(len / T * 3.6), swung: false, swingAt: null, res: null, mode: null };
+    const p = this.pitch; p.arrive = p.t0 + p.T;
+    this.phase = 'pitching';
+    this.ev('windup', { pid: p.id, rel: p.t0, arr: r2(p.arrive), human: 1, set: 0.35, kick: 1.25, peak: 1.45, dur: WINDUP, b: this.balls, s: this.strikes, o: this.outs, on: [1, 2, 3].map((k) => (this.runners.some((r) => !r.out && !r.scored && r.b === k) ? 1 : 0)), sc: [...(this.score || [0, 0])] });
+    this.pitchCatch = { pid: p.id, at: p.arrive, kmh: p.kmh };
+    this.runnersBefore = this.runners.map((r) => ({ ...r }));
+    for (const r of this.runners) if (r.steal) { r.target = r.b + 1; r.stealT = t0 - 0.95; }
+    p.hbp = p.tx * (this.batter.h || 1) > 0.56 && p.ty > 0.2 && p.ty < 1.75;
+    this.aiSwing = this.batterIsCPU() && !p.hbp ? this.mkCpuSwing(p) : null;
+  }
+  // CPU 타자: 궤적을 read 지점까지 보고 예측 → 도착 react 초 전에 다시 보고 adj 만큼 수정. 늦게 꺾이고 빠른 공일수록 못 따라감
+  mkCpuSwing(p) {
+    const B = MK_EYE[this.set.diff] || MK_EYE[1];
+    const sr = clamp(B.read + gauss() * 0.03, 0.15, 0.95), e1 = mkPredict(p, sr);
+    const s2 = clamp(1 - B.react / p.T, sr, 0.97), e2 = s2 > sr + 0.02 ? mkPredict(p, s2) : e1;
+    let px = e1[0] + (e2[0] - e1[0]) * B.adj, py = e1[1] + (e2[1] - e1[1]) * B.adj, dtE = e1[2] + (e2[2] - e1[2]) * B.adj;
+    px += gauss() * 0.05 * B.skill; py += gauss() * 0.05 * B.skill; dtE += gauss() * 0.028 * B.skill * Math.sqrt(0.6 / p.T);
+    const zn = this.zoneNow(), inZ = inZoneOf(zn, px, py), edge = edgeOf(zn, px, py);
+    let ps = inZ ? 0.9 : Math.max(0.02, B.chase * (1 - edge * 2.5));
+    if (this.strikes === 2) ps = inZ ? 0.98 : Math.min(0.95, ps * 1.5);
+    if (this.balls === 3 && this.strikes < 2) ps = inZ ? 0.8 : ps * 0.5;
+    if (Math.random() >= ps) {
+      const tr = B.trust * (this.strikes === 2 ? 1.7 : 1) * Math.max(0, 1 - edge * 1.2) * (this.balls === 3 && this.strikes < 2 ? 0.4 : 1);
+      if (inZ || Math.random() >= tr) return null;
+      px = clamp(px, zn.x0 + 0.03, zn.x1 - 0.03); py = clamp(py, zn.y0 + 0.03, zn.y1 - 0.03); // 존 지키기: 가장자리 쪽으로 걷어냄
+    }
+    const mode = this.strikes === 2 ? 'contact' : Math.random() < this.R.cpuPower ? 'power' : 'contact';
+    const dt = clamp(dtE, -0.5, 0.5);
+    return { at: Math.max(p.t0 + 0.05, p.arrive + dt), dt, ax: px - p.tx, ay: py - p.ty, mode };
   }
 
   aiPitch() {
@@ -1106,7 +1201,7 @@ export class Game {
 
   // [guess 11-23] 더쇼식 구종 예측: 투구 전에 타자가 '직구 / 변화구 / 오프스피드' 중 하나를 찍음 → 맞히면 판정 배율 ×1.18, 틀리면 ×0.9 (안 찍으면 그대로)
   onGuess(id, m) {
-    if (this.mode !== 'game' || !this.batter || this.batter.id !== id) return;
+    if (this.mode !== 'game' || this.set.mkp || !this.batter || this.batter.id !== id) return; // [makyu] 마구엔 구종 예측 없음
     if (!(this.phase === 'pitch' || (this.phase === 'pitching' && this.pitch && this.now < this.pitch.t0 - 0.4))) return; // 와인드업 끝나기 전까지만
     this.guess = GUESS_CAT[m.g] ? m.g : null;
   }
@@ -1859,7 +1954,7 @@ export class Game {
         }
         this.buntDefense(dt);
         this.holdRunner(dt);
-        if (this.pendPitch && this.now >= this.pitchReady) { const q = this.pendPitch; this.onPitch(q.id, q.m); if (this.phase !== 'pitch') break; } // [pitch]
+        if (this.pendPitch && this.now >= this.pitchReady) { const q = this.pendPitch; if (q.m.t === 'mpitch') this.onMakyuPitch(q.id, q.m); else this.onPitch(q.id, q.m); if (this.phase !== 'pitch') break; } // [pitch]
         if (this.now >= this.pitchDeadline - 0.5 && !this.pickTried && this.cpuPickoff()) break;
         if (this.now >= this.pitchDeadline) this.aiPitch();
         break;
@@ -2626,6 +2721,7 @@ export class Game {
     s.ru = this.set.rules; s.hx = r2(this.humanEase('contact'));
     const age = (t) => (this.now - t < 3 ? r2(this.now - t) : -1);
     s.mode = this.mode;
+    if (this.set.mkp) s.mkp = 1; // [makyu]
     s.inn = this.inning; s.half = this.half; s.sc = this.score; s.ls = this.line; s.hits = this.hits; s.errs = this.errs;
     s.tn = this.set.teams; s.cl = this.set.clubs; s.tod = this.set.tod; s.wd = this.wind || [0, 0]; s.he = this.set.hitEase; s.fc = this.set.fieldCtl; if (this.set.mo) s.mo = this.set.mo;
     s.cnt = [this.balls, this.strikes, this.outs];

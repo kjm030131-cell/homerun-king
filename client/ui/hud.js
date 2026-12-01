@@ -106,8 +106,8 @@ export function hudFrame(c, role, f) {
     if (f.gauge.band) { const [b0, b1] = f.gauge.band; style($('gauge').querySelector('.band'), 'bottom', `${(b0 / 1.15 * 100).toFixed(1)}%`); style($('gauge').querySelector('.band'), 'height', `${((b1 - b0) / 1.15 * 100).toFixed(1)}%`); } // 모드별 퍼펙트 구간
     setText('gaugeLbl', `${Math.round(PITCHES[f.gauge.type].v * (0.86 + 0.15 * Math.min(1, f.gauge.lv)))}km`);
   }
-  show('pitchbar', role.pitcher && s.ph === 'pitch' && !f.gauge);
-  if (role.pitcher && s.ph === 'pitch') renderPitchBar(f.pitchType, false, c.setPitchType, s.sq);
+  show('pitchbar', role.pitcher && s.ph === 'pitch' && !f.gauge && !s.mkp); // [makyu] 마구 대결은 구종 없이 그려서 던짐
+  if (role.pitcher && s.ph === 'pitch' && !s.mkp) renderPitchBar(f.pitchType, false, c.setPitchType, s.sq);
 
   // 화면 키 버튼 (송구 베이스 · 주루)
   let keysHtml = '', soft = false;
@@ -167,7 +167,7 @@ export function hudFrame(c, role, f) {
   }
 
   // [guess] 구종 예측 패널 (타석·투구 전)
-  { const on = role.batter && s.mode === 'game' && (s.ph === 'pitch' || s.ph === 'pitching');
+  { const on = role.batter && s.mode === 'game' && !s.mkp && (s.ph === 'pitch' || s.ph === 'pitching'); // [makyu] 마구엔 구종 예측 없음
     show('guessBox', on);
     if (on && $('guessBox')._g !== (s.gs || '')) { $('guessBox')._g = s.gs || ''; $('guessBox').querySelectorAll('[data-g]').forEach((b) => b.classList.toggle('on', b.dataset.g === s.gs)); } }
   // [ABS 챌린지] 주심 콜 직후 3초: 손해 본 팀에게 'C · ABS 챌린지' (남은 횟수·시간 막대)
@@ -222,7 +222,7 @@ export function hudFrame(c, role, f) {
   const team = c.myTeam;
   let r = '관전 중', sub = '';
   if (team && team !== 'spec') {
-    sub = derby ? (dy && dy.pr ? '타격 연습' : '홈런 더비') : `${s.tn[team === 'away' ? 0 : 1]} ${role.offense ? '공격' : '수비'}`;
+    sub = derby ? (dy && dy.pr ? '타격 연습' : '홈런 더비') : s.mkp ? `마구 대결 · ${role.offense ? '공격' : '수비'}` : `${s.tn[team === 'away' ? 0 : 1]} ${role.offense ? '공격' : '수비'}`;
     if (role.batter) r = '타석';
     else if (role.pos) r = POS_KO[role.pos];
     else if (role.offense) r = '공격 대기';
@@ -249,6 +249,9 @@ export function hudFrame(c, role, f) {
       : [['마우스', 'PCI 커서'], ['좌클릭', '정타'], ['우클릭 · F', '강타(잘 뜸)'], ['공이 커서 위쪽', '뜬공 · 아래쪽은 땅볼'], ...(dy && dy.pr ? [['1~6', `구종 고정${dy.pp && dy.pp !== 'MIX' && PITCHES[dy.pp] ? '(' + PITCHES[dy.pp].name + ')' : ''}`], ['0', '섞어서']] : derby ? [] : [['B', '번트']]), ['V', '시점']];
     if (runnersOn && s.mode === 'game' && !f.bunt) keysL.push(['R', '도루']); // [keys] 타석에서도 도루 지시 가능(전엔 안내가 없어 안 되는 줄 앎)
     tip = f.bunt ? '' : '타이밍이 먼저. 커서 테두리가 초록일 때 스윙하면 커서가 조금 빗나가도 맞아';
+  } else if (role.pitcher && s.ph === 'pitch' && s.mkp && !s.mo) { // [makyu]
+    title = '마구 투구'; keysL = [['드래그', '공 궤적 그리기'], ['빠르게 긋기', '빠른 공'], ['존 안에서 끝', '스트라이크']];
+    tip = '투수 손(보라 원)에서 시작해 홈플레이트에서 끝나게 한붓으로. 늦게 꺾일수록 치기 어려워';
   } else if (role.pitcher && s.ph === 'pitch') {
     title = '투구'; keysL = [['1~6', '구종'], ['마우스', '코스'], ['클릭', '게이지 시작'], ['클릭', '초록에서 투구']];
     if (runnersOn) keysL.push(['Q', '견제']);

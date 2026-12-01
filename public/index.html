@@ -1085,9 +1085,10 @@ body[data-screen=over] #hrCard{visibility:hidden}
           <button data-p="full"><b>정규 경기</b><small>9이닝 · 9인 타순</small></button>
           <button data-p="duel"><b>맞대결</b><small>1:1 · 타자마다 투수 교대</small></button>
           <button data-p="derby"><b>홈런 더비</b><small>아웃 10개</small></button>
+          <button data-p="makyu"><b>마구 대결</b><small>1:1 · 선을 그려 던지기</small></button>
         </div>
         <div class="full"><label class="lbl">규칙</label><div class="seg rules" id="sRules"><button data-v="real">리얼 모드</button><button data-v="casual">캐주얼 모드</button></div></div>
-        <div class="full"><label class="lbl">경기 종류</label><div class="seg" id="sMode"><button data-v="game">정규 경기</button><button data-v="derby">홈런 더비</button></div></div>
+        <div class="full"><label class="lbl">경기 종류</label><div class="seg" id="sMode"><button data-v="game">정규 경기</button><button data-v="derby">홈런 더비</button><button data-v="makyu">마구 대결</button></div></div>
         <div id="sInnWrap" class="full"><label class="lbl">이닝</label><div class="seg" id="sInn"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="7">7</button><button data-v="9">9</button></div></div>
         <div id="sOutWrap" class="hide full"><label class="lbl">더비 아웃 수</label><div class="seg" id="sOuts"><button data-v="5">5</button><button data-v="7">7</button><button data-v="10">10</button><button data-v="15">15</button></div></div>
         <div class="full"><label class="lbl">팀 인원</label><div class="seg" id="sSize"><button data-v="1">1 : 1</button><button data-v="2">2 : 2</button><button data-v="3">3 : 3</button><button data-v="0">자유</button></div></div>
@@ -1206,10 +1207,11 @@ body[data-screen=over] #hrCard{visibility:hidden}
     <button data-p="full"><b>정규 경기</b><small>9이닝 풀게임</small></button>
     <button data-p="derby"><b>홈런 더비</b><small>아웃 10개까지</small></button>
     <button data-p="practice"><b>타격 연습</b><small>마음껏 치기</small></button>
+    <button data-p="makyu"><b>마구 대결</b><small>그려서 던지기 · CPU 상대</small></button>
   </div>
   <div class="body grid2">
     <div class="full"><label class="lbl">규칙</label><div class="seg rules" id="oRules"><button data-v="real">리얼 모드</button><button data-v="casual">캐주얼 모드</button></div></div>
-    <div><label class="lbl">경기 종류</label><div class="seg" id="oMode"><button data-v="game" class="on">CPU 경기</button><button data-v="derby">홈런 더비</button><button data-v="practice">타격 연습</button></div></div>
+    <div><label class="lbl">경기 종류</label><div class="seg" id="oMode"><button data-v="game" class="on">CPU 경기</button><button data-v="derby">홈런 더비</button><button data-v="practice">타격 연습</button><button data-v="makyu">마구 대결</button></div></div>
     <div id="oInnWrap"><label class="lbl" id="oInnLbl">이닝</label><div class="seg" id="oInn"><button data-v="1">1</button><button data-v="3" class="on">3</button><button data-v="5">5</button><button data-v="9">9</button></div></div>
     <div><label class="lbl">내 구단</label><button class="clubsel" id="oClubMe" data-solo="me"><img alt=""><span></span><i class="chev" aria-hidden="true">바꾸기</i></button></div>
     <div><label class="lbl">상대 구단</label><button class="clubsel" id="oClubOp" data-solo="op"><img alt=""><span></span><i class="chev" aria-hidden="true">바꾸기</i></button></div>
@@ -1229,11 +1231,12 @@ body[data-screen=over] #hrCard{visibility:hidden}
     <button data-p="full"><b>정규 경기</b><small>9이닝 · 3:3</small></button>
     <button data-p="duel"><b>1:1 승부</b><small>3이닝 · 맞대결</small></button>
     <button data-p="derby"><b>홈런 더비</b><small>아웃 10개 · 여럿이</small></button>
+    <button data-p="makyu"><b>마구 대결</b><small>1:1 · 선을 그려 던지기</small></button>
   </div>
   <div class="body grid2">
     <div class="full"><label class="lbl">규칙</label><div class="seg rules" id="cRules"><button data-v="real">리얼 모드</button><button data-v="casual">캐주얼 모드</button></div></div>
     <div class="full"><label class="lbl" for="cName">방 이름</label><input id="cName" class="inp" maxlength="24" placeholder="예: 금요일 뒷방 리그" autocomplete="off"></div>
-    <div><label class="lbl">경기 종류</label><div class="seg" id="cMode"><button data-v="game" class="on">정규 경기</button><button data-v="derby">홈런 더비</button></div></div>
+    <div><label class="lbl">경기 종류</label><div class="seg" id="cMode"><button data-v="game" class="on">정규 경기</button><button data-v="derby">홈런 더비</button><button data-v="makyu">마구 대결</button></div></div>
     <div><label class="lbl" for="cInn">이닝 / 더비 아웃</label><select id="cInn" class="sel"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="5">5</option><option value="9">9</option><option value="10">10</option></select></div>
     <div id="cMaxWrap" class="hide"><label class="lbl" for="cMax">최대 인원</label><select id="cMax" class="sel"><option>4</option><option>6</option><option>8</option><option>10</option><option selected>12</option><option>18</option></select></div>
     <div><label class="lbl">팀 인원</label><div class="seg" id="cSize"><button data-v="1">1 : 1</button><button data-v="2" class="on">2 : 2</button><button data-v="3">3 : 3</button><button data-v="0">자유</button></div></div>
