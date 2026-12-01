@@ -77,6 +77,58 @@ namespace HomerunKing.EditorTools
             foreach (var v in verts) b.Encapsulate(v);
             return b;
         }
+        // 머리 경계상자(월드, T포즈): Head·HeadTop_End 뼈 가중치 합 ≥ 0.5 인 정점 — 웹 loader.js headBox 와 같은 방법
+        public static Bounds HeadBox(GameObject body)
+        {
+            var b = new Bounds(); bool any = false;
+            foreach (var smr in body.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                var mesh = smr.sharedMesh; if (mesh == null) continue;
+                int hi = System.Array.FindIndex(smr.bones, t => t != null && (t.name == "Head" || t.name == "mixamorig:Head"));
+                int ti = System.Array.FindIndex(smr.bones, t => t != null && t.name.EndsWith("HeadTop_End"));
+                if (hi < 0) continue;
+                // 스키닝 직접 계산: 월드 = Σ w · (뼈 월드행렬 × 바인드포즈) × 정점 (T포즈 그대로라 정확)
+                var vs = mesh.vertices; var bw = mesh.boneWeights; var bp = mesh.bindposes;
+                var M = new Matrix4x4[smr.bones.Length];
+                for (int j = 0; j < M.Length; j++) M[j] = smr.bones[j] != null ? smr.bones[j].localToWorldMatrix * bp[j] : Matrix4x4.identity;
+                for (int i = 0; i < vs.Length && i < bw.Length; i++)
+                {
+                    var w = bw[i]; float s = 0;
+                    if (w.boneIndex0 == hi || w.boneIndex0 == ti) s += w.weight0; if (w.boneIndex1 == hi || w.boneIndex1 == ti) s += w.weight1;
+                    if (w.boneIndex2 == hi || w.boneIndex2 == ti) s += w.weight2; if (w.boneIndex3 == hi || w.boneIndex3 == ti) s += w.weight3;
+                    if (s < 0.5f) continue;
+                    var v = vs[i];
+                    var p = M[w.boneIndex0].MultiplyPoint3x4(v) * w.weight0 + M[w.boneIndex1].MultiplyPoint3x4(v) * w.weight1 + M[w.boneIndex2].MultiplyPoint3x4(v) * w.weight2 + M[w.boneIndex3].MultiplyPoint3x4(v) * w.weight3;
+                    if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p);
+                }
+            }
+            return b;
+        }
+        // 웹 FIT.cap / FIT.helmet (client/anim/clips.js) 그대로: 폭 = 머리 폭 × width, 축별 stretch, 정수리 위 top, 뒤통수 기준 back
+        static readonly Dictionary<string, (float width, Vector3 stretch, float top, float back)> HeadFit = new Dictionary<string, (float, Vector3, float, float)> {
+            { "cap", (1.08f, new Vector3(1, 0.93f, 1.1f), 0.01f, -0.006f) },
+            { "helmet", (1.27f, new Vector3(1, 0.87f, 1.13f), 0.02f, -0.02f) },
+        };
+        static Bounds WorldBounds(GameObject g)
+        {
+            var rs = g.GetComponentsInChildren<MeshFilter>(); var b = new Bounds(); bool any = false;
+            foreach (var mf in rs) { if (mf.sharedMesh == null) continue; foreach (var v in mf.sharedMesh.vertices) { var p = mf.transform.TransformPoint(v); if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p); } }
+            return b;
+        }
+        static GameObject FitHeadItem(string glb, Transform socket, Bounds hb)
+        {
+            var a = AssetDatabase.LoadAssetAtPath<GameObject>($"{Models}/{glb}.glb"); if (a == null || socket == null) return null;
+            var F = HeadFit[glb];
+            var frame = new GameObject(glb).transform; // 월드(T포즈 캐릭터 공간)에서 맞춘 뒤 머리 소켓에 붙임
+            var raw = (GameObject)Object.Instantiate(a, frame); raw.name = glb + "Mesh";
+            var ib = WorldBounds(frame.gameObject);
+            float k = hb.size.x * F.width / Mathf.Max(1e-4f, ib.size.x);
+            frame.localScale = Vector3.Scale(Vector3.one * k, F.stretch);
+            ib = WorldBounds(frame.gameObject);
+            frame.position += new Vector3(hb.center.x - ib.center.x, hb.max.y + F.top - ib.max.y, hb.min.z + F.back - ib.min.z);
+            frame.SetParent(socket, true);
+            return frame.gameObject;
+        }
         static GameObject FitEquip(string glb, Transform socket, string kind)
         {
             var a = AssetDatabase.LoadAssetAtPath<GameObject>($"{Models}/{glb}.glb"); if (a == null || socket == null) return null;
@@ -108,7 +160,7 @@ namespace HomerunKing.EditorTools
             }
             else
             {
-                float w = kind == "helmet" ? 0.222f : 0.2f; // 머리 폭 × 웹 FIT width
+                float w = kind == "helmet" ? 0.2f : 0.19f; // 머리 폭 × 웹 FIT width
                 float k = w / Mathf.Max(0.01f, b.size.x);
                 var bottom = new Vector3(b.center.x, b.min.y, b.center.z);
                 raw.transform.localPosition = -bottom; inner.localScale = Vector3.one * k;
@@ -152,35 +204,21 @@ namespace HomerunKing.EditorTools
             Transform sock(Transform bone, string n) { var t = socket(bone, n, Vector3.zero, Vector3.zero); t.localScale = Vector3.one / Mathf.Max(1e-4f, bone.lossyScale.x); return t; }
             FitEquip("bat", sock(rh, "BatSocket"), "bat");
             FitEquip("glove", sock(lh, "GloveSocket"), "glove");
-            FitEquip("helmet", sock(head, "HelmetSocket"), "helmet");
-            FitEquip("cap", sock(head, "CapSocket"), "cap").SetActive(false);
+            var hb = HeadBox(body);
+            Debug.Log($"[Art] 머리 상자 {hb.center.ToString("0.000")} 크기 {hb.size.ToString("0.000")} · 머리뼈 {head.position.ToString("0.000")}");
+            FitHeadItem("helmet", sock(head, "HelmetSocket"), hb);
+            FitHeadItem("cap", sock(head, "CapSocket"), hb).SetActive(false);
 
-            // 타격 준비 자세를 한 번 샘플해서: 배트 = 두 손을 잇는 선(왼손 아래 = 손잡이), 헬멧/모자 = 머리 중심
-            var idle = AssetDatabase.LoadAllAssetsAtPath("Assets/HomerunKing/Animations/Baseball_Idle.fbx").OfType<AnimationClip>().FirstOrDefault(c => !c.name.StartsWith("__preview__"));
-            var headTop = find("HeadTop_End");
-            if (idle != null)
+            // 배트: 웹 FIT.bat 그대로 — T포즈에서 손잡이 끝 = 오른손 뼈 + knob, 배트 축 = dir (캐릭터 공간, 웹 x → 유니티 -x)
+            //  (예전: 타격 준비 자세의 두 손을 잇는 선에 맞춤 → 그 자세에선 맞지만 스윙 때 손목이 돌면 배트가 땅을 향함)
             {
-                AnimationMode.StartAnimationMode(); AnimationMode.BeginSampling(); AnimationMode.SampleAnimationClip(go, idle, 0.3f); AnimationMode.EndSampling();
                 var batF = rh.Find("BatSocket/bat");
-                Vector3 dirW = (rh.position - lh.position).normalized;
-                Vector3 knobW = lh.position - dirW * 0.07f; // 왼손 아래 손잡이 끝
-                var sockT = batF.parent;
-                batF.localPosition = sockT.InverseTransformPoint(knobW);
-                // 배트 축(+Y) = 두 손 방향, 롤은 오른손 손등 기준
-                batF.rotation = Quaternion.LookRotation(Vector3.Cross(dirW, rh.right).normalized, dirW);
-                BatPos = batF.localPosition; BatEuler = batF.localEulerAngles;
-                Debug.Log($"[Art] 배트 손잡이 {BatPos} 회전 {BatEuler}");
-            }
-            if (headTop != null)
-            {
-                foreach (var n in new[] { "HelmetSocket/helmet", "CapSocket/cap" })
+                if (batF != null)
                 {
-                    var hf = head.Find(n); if (hf == null) continue;
-                    float hh = Vector3.Distance(head.position, headTop.position);
-                    // 머리 높이의 55% 지점에 모자 바닥, 살짝 앞
-                    hf.position = head.position + (headTop.position - head.position) * (n.StartsWith("Helmet") ? 0.24f : 0.42f);
-                    hf.localPosition += new Vector3(0, 0, 0.01f);
-                    hf.localRotation = Quaternion.identity;
+                    batF.position = rh.position + new Vector3(0.085f, -0.03f, -0.13f);
+                    batF.rotation = Quaternion.FromToRotation(Vector3.up, new Vector3(0, 0.15f, 1).normalized);
+                    BatPos = batF.localPosition; BatEuler = batF.localEulerAngles;
+                    Debug.Log($"[Art] 배트 손잡이 {BatPos} 회전 {BatEuler}");
                 }
             }
             if (AnimationMode.InAnimationMode()) AnimationMode.StopAnimationMode();

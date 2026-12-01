@@ -18,21 +18,22 @@ namespace HomerunKing.View
             I = this;
             foreach (var c in clips) if (c) map[c.name] = c;
             for (int i = 0; i < 10; i++) { var s = gameObject.AddComponent<AudioSource>(); s.playOnAwake = false; pool.Add(s); }
-            if (map.TryGetValue("crowd_loop", out var loop)) { crowd = gameObject.AddComponent<AudioSource>(); crowd.clip = loop; crowd.loop = true; crowd.volume = crowdVolume; crowd.Play(); }
+            if (map.TryGetValue("crowd_loop", out var loop)) { crowd = gameObject.AddComponent<AudioSource>(); crowd.clip = loop; crowd.loop = true; crowd.volume = crowdVolume * Settings.Crowd; crowd.Play(); }
         }
+        public static void ApplyVolume() { if (I && I.crowd) I.crowd.volume = I.crowdVolume * Settings.Crowd; }
         public static void Play(string name, float vol = 1, float pitchVar = 0.04f)
         {
             if (I == null || !I.map.TryGetValue(name, out var c)) return;
             AudioSource src = I.pool[0];
             foreach (var s in I.pool) if (!s.isPlaying) { src = s; break; }
-            src.pitch = 1 + Random.Range(-pitchVar, pitchVar); src.PlayOneShot(c, vol);
+            src.pitch = 1 + Random.Range(-pitchVar, pitchVar); src.PlayOneShot(c, vol * Settings.Sfx);
         }
         // 관중 함성을 잠깐 키웠다가 돌아오기 (홈런 등)
         public static void Swell(float to, float dur) { if (I && I.crowd) I.StartCoroutine(I.SwellCo(to, dur)); }
         System.Collections.IEnumerator SwellCo(float to, float dur)
         {
-            float t = 0; while (t < dur) { t += Time.deltaTime; crowd.volume = Mathf.Lerp(crowdVolume, to, Mathf.Sin(Mathf.PI * t / dur)); yield return null; }
-            crowd.volume = crowdVolume;
+            float t = 0; while (t < dur) { t += Time.deltaTime; crowd.volume = Mathf.Lerp(crowdVolume, to, Mathf.Sin(Mathf.PI * t / dur)) * Settings.Crowd; yield return null; }
+            crowd.volume = crowdVolume * Settings.Crowd;
         }
     }
 }

@@ -13,8 +13,9 @@
     "bindings": [
       { "name": "ROOMS", "class_name": "Room" },
       { "name": "LOBBY", "class_name": "Lobby" },
-      { "name": "PADS", "class_name": "Pad" }
+      { "name": "PADS", "class_name": "Pad" },
+      { "name": "DUELS", "class_name": "Duel" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Lobby"] }, { "tag": "v2", "new_sqlite_classes": ["Pad"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Lobby"] }, { "tag": "v2", "new_sqlite_classes": ["Pad"] }, { "tag": "v3", "new_sqlite_classes": ["Duel"] }]
 }

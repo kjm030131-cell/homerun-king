@@ -1,6 +1,7 @@
 // 홈런왕 — Cloudflare Worker + Durable Objects
 //  Room  : 방 하나 = DO 하나. 60Hz 시뮬레이션, 30Hz 스냅샷 브로드캐스트 (변한 키만 — [net] packSnap)
 //  Lobby : 공개 방 목록 (싱글톤 DO)
+//  Duel  : [unity] 유니티판 1:1 온라인 대전 중계 (방장 1 + 참가자 1, 메시지 그대로 전달 — 경기 계산은 방장 PC의 락스텝)
 import { Game } from '../shared/sim.js';
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -25,6 +26,12 @@ export default {
     if (m) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
       return env.PADS.get(env.PADS.idFromName(m[1].toUpperCase())).fetch(req);
+    }
+    // [unity] 유니티 1:1 대전 중계: /ws/duel/CODE?r=h(방장)|g(참가)
+    m = p.match(/^\/ws\/duel\/([A-Za-z0-9]{4})$/);
+    if (m) {
+      if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket only', { status: 426 });
+      return env.DUELS.get(env.DUELS.idFromName(m[1].toUpperCase())).fetch(req);
     }
     m = p.match(/^\/ws\/([A-Za-z0-9]{4})$/);
     if (m) {
@@ -280,6 +287,32 @@ export class Pad {
       else if (this.host) try { this.host.send(d); } catch { }
     });
     const bye = () => { if (role === 'h') { if (this.host === server) this.host = null; } else this.pads.delete(server); this.peers(); };
+    server.addEventListener('close', bye); server.addEventListener('error', bye);
+    this.peers();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+}
+
+// [unity] 유니티판 1:1 대전 중계 DO
+//  · 방장(r=h) 1명 + 참가자(r=g) 1명. 받은 문자열을 상대에게 그대로 전달(내용은 안 봄 → 유니티 락스텝 프로토콜과 무관하게 동작)
+//  · 인원이 바뀔 때마다 둘에게 "PEER|방장있음|참가자있음" 알림. 같은 역할로 또 접속하면: 방장은 거절(4003 이미 있는 방), 참가자는 4002 꽉 참
+//  · 패킷 64KB 제한
+export class Duel {
+  constructor(state) { this.state = state; this.h = null; this.g = null; }
+  peers() { const n = `PEER|${this.h ? 1 : 0}|${this.g ? 1 : 0}`; for (const w of [this.h, this.g]) if (w) try { w.send(n); } catch { } }
+  async fetch(req) {
+    const role = new URL(req.url).searchParams.get('r') === 'h' ? 'h' : 'g';
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    if (this[role]) { server.close(role === 'h' ? 4003 : 4002, role === 'h' ? '이미 있는 방 코드' : '방이 꽉 찼어'); return new Response(null, { status: 101, webSocket: client }); }
+    if (role === 'g' && !this.h) { server.close(4005, '없는 방 코드'); return new Response(null, { status: 101, webSocket: client }); }
+    this[role] = server;
+    const other = () => (role === 'h' ? this.g : this.h);
+    server.addEventListener('message', (e) => {
+      const d = typeof e.data === 'string' ? e.data : ''; if (!d || d.length > 65536) return;
+      const o = other(); if (o) try { o.send(d); } catch { }
+    });
+    const bye = () => { if (this[role] !== server) return; this[role] = null; this.peers(); };
     server.addEventListener('close', bye); server.addEventListener('error', bye);
     this.peers();
     return new Response(null, { status: 101, webSocket: client });

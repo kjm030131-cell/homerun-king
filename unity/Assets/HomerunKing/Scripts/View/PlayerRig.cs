@@ -49,7 +49,7 @@ namespace HomerunKing.View
             Find();
             var smr = GetComponentInChildren<SkinnedMeshRenderer>();
             if (smr == null) return;
-            var mat = smr.material; // 인스턴스
+            var mat = Inst(smr); // 인스턴스
             var baseTex = GetTex(mat);
             if (baseTex != null && mask != null)
             {
@@ -58,9 +58,11 @@ namespace HomerunKing.View
                 SetTex(mat, t);
             }
             foreach (var g in new[] { helmet, cap })
-                if (g) foreach (var r in g.GetComponentsInChildren<Renderer>(true)) { var m = r.material; SetCol(m, Color.Lerp(u.cap, Color.black, 0.05f)); }
+                if (g) foreach (var r in g.GetComponentsInChildren<Renderer>(true)) { var m = Inst(r); SetCol(m, Color.Lerp(u.cap, Color.black, 0.05f)); }
         }
 
+        // 플레이 중엔 renderer.material, 에디터(점검 도구)에선 복사본을 sharedMaterial 로 (편집 모드 재질 누수 경고 방지)
+        static Material Inst(Renderer r) { if (Application.isPlaying) return r.material; var m = new Material(r.sharedMaterial); r.sharedMaterial = m; return m; }
         static Texture GetTex(Material m) => m.HasProperty("baseColorTexture") ? m.GetTexture("baseColorTexture") : m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : m.mainTexture;
         static void SetTex(Material m, Texture t) { if (m.HasProperty("baseColorTexture")) m.SetTexture("baseColorTexture", t); if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", t); }
         static void SetCol(Material m, Color c)
