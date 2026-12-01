@@ -65,3 +65,12 @@ test('CPU 타자 상대: 막판에 꺾이는 마구는 직구보다 잘 안 맞�
     assert.ok(b.rate < a.rate, `직구 ${a.rate.toFixed(2)} · 마구 ${b.rate.toFixed(2)}`);
   } finally { Math.random = mr; }
 });
+
+test('마구 대결: 수비는 전부 CPU (사람 투수도 인플레이 땐 수비 조작 없음)', () => {
+  const g = duel(); toPhase(g, 'pitch');
+  assert.equal(g.isHum('h'), false); assert.equal(g.isHum('a'), false);
+  assert.equal(g.pitcherCtrl(), 'h'); // 투구는 사람이 그대로
+  // 크게 돌아 들어오는 출발 궤적이 뭉개지지 않음 (처음 15%만 릴리스 쪽 보정)
+  const P = cleanPath(mkPath((u) => [L(RELEASE[0], 0, u) + Math.sin(u * Math.PI) * 3, L(RELEASE[1], 0.8, u)]));
+  assert.ok(Math.max(...P.map((q) => Math.abs(q[0]))) > 2.5);
+});

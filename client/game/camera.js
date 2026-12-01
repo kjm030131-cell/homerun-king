@@ -241,6 +241,10 @@ export function createCamRig(camera, ctx) {
         if (lb) {
           // X: 주자 보기 — 마운드 뒤에서 앞선 주자 쪽으로 고개 (견제 대상 확인). 떼면 원래 조준 시점으로
           const B = BASES[lb]; tPos.set(0.4, 2.7, 23.5); tLook.set(B[0], 0.9, B[1]); fov = 46; k = 6;
+        } else if (ph === 'pitch' && S.mkp && !S.mo) {
+          // [makyu] 마구 대결: 그리기 화면 — 투수 손부터 홈플레이트까지 다 보이게 넓게 (조준용 망원 9.5°는 투수 손 근처 그릴 공간이 1m 남짓뿐)
+          //  투구 시작 뒤 화면(아래 '투구')과 거의 같은 자리라 손 떼고 와인드업 들어가도 화면이 안 튐
+          tPos.set(0.8, 3.7, 28.4); tLook.set(0.04, 1.0, 4); fov = 20 * FOV_K[di]; k = 6;
         } else if (ph === 'pitch') {
           // [gameplay 11-19] 조준 중: 존이 화면 높이의 ~15%로 보이게 투수 머리 위로 가깝게 + 망원. 시선은 투수 머리 위로 지나가서 존을 안 가림
           tPos.set(0.5, 3.2, 24.6); tLook.set(0.02, 0.8, 0); fov = 9.5 * FOV_K[di]; k = 6;
