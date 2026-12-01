@@ -9,6 +9,7 @@ namespace HomerunKing.Sim
         public bool batted, bounced, touched, bunt, ghost;
         public bool? fair;
         public int holder = -1, thrower = -1, ev;
+        public int bagHit; // [물리+] 이미 맞은 베이스 백 (비트 1·2·3루)
         public double throwAt, tx, tz;
     }
 

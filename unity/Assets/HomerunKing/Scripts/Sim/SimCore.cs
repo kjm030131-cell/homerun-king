@@ -328,7 +328,28 @@ namespace HomerunKing.Sim
             b.vx += ax * dt; b.vy += ay * dt; b.vz += az * dt;
         }
 
+        // [Unity 물리] 공 적분 서브스텝: 한 번에 최대 1/SUBSTEP_HZ 초씩 나눠 적분 → 빠른 타구(45m/s)도 한 스텝 19cm 이하.
+        // 펜스 관통·바운드 높이 오차가 사라지고, 화면 프레임률과 무관하게 같은 궤적. 웹과 비트 단위 비교(SimParityTest)할 땐 HQ=false.
+        public static bool HQ = true;
+        public const double SUBSTEP_HZ = 240;
+        static readonly IntegrateEv subEv = new IntegrateEv();
         public static IntegrateEv integrate(Ball b, double dt, bool world = true, IntegrateEv o = null)
+        {
+            int n = HQ ? (int)Math.Ceiling(dt * SUBSTEP_HZ - 1e-9) : 1;
+            if (n <= 1) return integrate1(b, dt, world, o);
+            var ev = o ?? new IntegrateEv();
+            ev.landed = ev.wall = ev.over = ev.pole = ev.fwall = false; ev.surf = null; ev.impact = 0;
+            double h = dt / n;
+            for (int i = 0; i < n; i++)
+            {
+                integrate1(b, h, world, subEv);
+                ev.landed |= subEv.landed; ev.wall |= subEv.wall; ev.over |= subEv.over; ev.pole |= subEv.pole; ev.fwall |= subEv.fwall;
+                if (subEv.surf != null) ev.surf = subEv.surf;
+                if (subEv.impact > ev.impact) ev.impact = subEv.impact;
+            }
+            return ev;
+        }
+        static IntegrateEv integrate1(Ball b, double dt, bool world, IntegrateEv o)
         {
             var ev = o ?? new IntegrateEv();
             ev.landed = ev.wall = ev.over = ev.pole = ev.fwall = false; ev.surf = null; ev.impact = 0;
@@ -339,7 +360,7 @@ namespace HomerunKing.Sim
                 b.vx *= k; b.vy *= k; b.vz *= k;
             }
             else if (b.state == "air" || b.y > 0.06) aero(b, dt);
-            double r0 = hypot(b.x, b.z);
+            double r0 = hypot(b.x, b.z), px0 = b.x, pz0 = b.z;
             b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
             if (!world) return ev;
             double r = hypot(b.x, b.z), phi = Math.Atan2(b.x, b.z);
@@ -350,6 +371,15 @@ namespace HomerunKing.Sim
                 if (r >= R - 0.12 && r0 < R + 0.3)
                 {
                     if (b.y > WALL_H) { if (r >= R) ev.over = true; }
+                    else if (HQ && b.y > WALL_H - 0.1 && b.vx * b.x + b.vz * b.z > 0)
+                    {   // [물리+] 펜스 위 레일(쿠션 없는 쇠 모서리): 위로 튀며 넘어가거나(홈런) 그라운드로 튕겨 들어옴
+                        double nx = b.x / r, nz = b.z / r, vr = b.vx * nx + b.vz * nz; ev.impact = vr;
+                        double h = Hash01(b.x, b.z, 3.1);
+                        b.vy = Math.Abs(b.vy) * 0.3 + vr * (0.35 + 0.25 * h) + 0.8;
+                        if (h < 0.45) { b.vx -= 0.7 * vr * nx; b.vz -= 0.7 * vr * nz; b.y = WALL_H + 0.02; } // 넘어감
+                        else { b.vx -= 1.55 * vr * nx; b.vz -= 1.55 * vr * nz; b.x = nx * (R - 0.15); b.z = nz * (R - 0.15); ev.wall = true; }
+                        b.sx = b.sy = b.sz = 0;
+                    }
                     else
                     {
                         double nx = b.x / r, nz = b.z / r, vr = b.vx * nx + b.vz * nz;
@@ -417,6 +447,10 @@ namespace HomerunKing.Sim
                         double hs = Math.Sin(JsRound(b.x * 4) * 12.9898 + JsRound(b.z * 4) * 78.233) * 43758.5453, j = (hs - Math.Floor(hs) - 0.5) * 0.07;
                         double c = Math.Cos(j), sn = Math.Sin(j); double vx = b.vx; b.vx = vx * c - b.vz * sn; b.vz = vx * sn + b.vz * c;
                     }
+                    if (HQ && !dirt && vin > 4)
+                    {   // [물리+] 잔디도 고르지 않음 — 흙보다 작게 방향이 틀어짐
+                        double j = (Hash01(b.x, b.z, 7.7) - 0.5) * 0.045, c = Math.Cos(j), sn = Math.Sin(j); double vx = b.vx; b.vx = vx * c - b.vz * sn; b.vz = vx * sn + b.vz * c;
+                    }
                     if (b.vy < 1.0) b.vy = 0;
                     if (b.state == "air" || b.state == "thrown") b.state = "ground";
                 }
@@ -439,7 +473,48 @@ namespace HomerunKing.Sim
                     }
                 }
             }
+            if (HQ) GroundQuirks(b, px0, pz0);
             return ev;
+        }
+
+        // ═════════ [물리+] 땅볼의 불규칙성 (HQ 전용, 웹 비교 테스트에선 꺼짐) ═════════
+        //  난수 대신 위치 해시 → 같은 타구면 언제나 같은 결과(온라인 락스텝·리플레이에서 양쪽이 같음)
+        static double Hash01(double x, double z, double salt)
+        {
+            double hs = Math.Sin(JsRound(x * 8) * 12.9898 + JsRound(z * 8) * 78.233 + salt * 37.719) * 43758.5453;
+            return hs - Math.Floor(hs);
+        }
+        const double BAG_HALF = 0.19, BAG_H = 0.09;
+        static void GroundQuirks(Ball b, double px0, double pz0)
+        {
+            if (b.holder >= 0 || b.state == "thrown") return;
+            double vh = hypot(b.vx, b.vz);
+            // 1) 베이스 백(1·2·3루) 맞고 튐 — 낮게 굴러오던 공이 갑자기 솟거나 방향이 틀어짐
+            if (b.y < BAG_H + BALL_R && vh > 2.5)
+            {
+                for (int i = 1; i <= 3; i++)
+                {
+                    double bx = BASES[i][0], bz = BASES[i][1];
+                    if (Math.Abs(b.x - bx) > BAG_HALF + BALL_R || Math.Abs(b.z - bz) > BAG_HALF + BALL_R) continue;
+                    if ((b.bagHit & (1 << i)) != 0) continue;
+                    b.bagHit |= 1 << i;
+                    double h = Hash01(b.x, b.z, i), j = (h - 0.5) * 0.7, c = Math.Cos(j), sn = Math.Sin(j);
+                    double vx = b.vx * 0.8, vz = b.vz * 0.8; b.vx = vx * c - vz * sn; b.vz = vx * sn + vz * c;
+                    b.vy = Math.Max(b.vy, 1.2 + vh * (0.18 + 0.2 * h)); b.y = Math.Max(b.y, BAG_H);
+                    b.sx *= 0.3; b.sz *= 0.3;
+                    return;
+                }
+            }
+            // 2) 내야 흙 → 잔디 경계(립)에서 빠른 땅볼이 가끔 튐 (불규칙 바운드)
+            if (b.y <= BALL_R + 1e-6 && b.vy == 0 && vh > 9)
+            {
+                double r0 = hypot(px0, pz0), r1 = hypot(b.x, b.z);
+                if (Math.Abs(r1 - r0) > 1e-4 && surface(px0, pz0) == "dirt" && surface(b.x, b.z) == "grass")
+                {
+                    double h = Hash01(b.x, b.z, 5.3);
+                    if (h < 0.35) { b.vy = 0.6 + vh * (0.06 + 0.12 * h); double j = (h - 0.17) * 0.5, c = Math.Cos(j), sn = Math.Sin(j); double vx = b.vx; b.vx = vx * c - b.vz * sn; b.vz = vx * sn + b.vz * c; }
+                }
+            }
         }
         public static double carry(Ball b0)
         {
