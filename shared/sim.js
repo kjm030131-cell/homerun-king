@@ -362,14 +362,33 @@ function aero(b, dt) {
   b.vx += ax * dt; b.vy += ay * dt; b.vz += az * dt;
 }
 // 사건 리턴: landed/wall/over/pole. world=false면 순수 비행만(비거리 추정용)
-export function integrate(b, dt, world = true, out = null) { // [net] out: 재사용할 결과 객체(클라 낙구 예측 루프가 초당 수천 번 불러 GC 압력) — 결과는 같음
+// [physics 12-02] 공 적분 서브스텝 (Unity SimCore.integrate 와 같은 방식·같은 결과): 한 번에 최대 1/240초씩 나눠 적분.
+//  60Hz 한 틱에 45m/s 타구가 0.75m 씩 뛰어 펜스 관통 판정·바운드 높이가 틱 간격에 따라 달랐음 → 한 스텝 19cm 이하.
+//  서버(60Hz)·혼자하기·클라 공 외삽(stepBall)·Unity 가 모두 같은 궤적. 끄기(옛 결과 재현): PHYS.substepHz = 0
+export const PHYS = { substepHz: 240 };
+const _subEv = { landed: false, wall: false, over: false, pole: false, surf: null, impact: 0 };
+export function integrate(b, dt, world = true, out = null) {
+  const n = PHYS.substepHz > 0 ? Math.ceil(dt * PHYS.substepHz - 1e-9) : 1;
+  if (n <= 1) return integrate1(b, dt, world, out);
+  const ev = out ? (out.landed = out.wall = out.over = out.pole = false, out.surf = null, out.impact = 0, out) : { landed: false, wall: false, over: false, pole: false, surf: null, impact: 0 };
+  const h = dt / n; ev.fwall = false;
+  for (let i = 0; i < n; i++) {
+    _subEv.fwall = false;
+    const e = integrate1(b, h, world, _subEv);
+    if (e.landed) ev.landed = true; if (e.wall) ev.wall = true; if (e.over) ev.over = true; if (e.pole) ev.pole = true; if (e.fwall) ev.fwall = true;
+    if (e.surf != null) ev.surf = e.surf;
+    if (e.impact > ev.impact) ev.impact = e.impact;
+  }
+  return ev;
+}
+function integrate1(b, dt, world = true, out = null) { // [net] out: 재사용할 결과 객체(클라 낙구 예측 루프가 초당 수천 번 불러 GC 압력) — 결과는 같음
   const ev = out ? (out.landed = out.wall = out.over = out.pole = false, out.surf = null, out.impact = 0, out) : { landed: false, wall: false, over: false, pole: false, surf: null, impact: 0 };
   b.vy -= G * dt;
   if (b.state === 'thrown') {
     const sp = Math.hypot(b.vx, b.vy, b.vz), k = 1 - DRAG * 0.5 * sp * dt;
     b.vx *= k; b.vy *= k; b.vz *= k;
   } else if (b.state === 'air' || b.y > 0.06) aero(b, dt);
-  const r0 = Math.hypot(b.x, b.z);
+  const r0 = Math.hypot(b.x, b.z), px0 = b.x, pz0 = b.z;
   b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
   if (!world) return ev;
   const r = Math.hypot(b.x, b.z), phi = Math.atan2(b.x, b.z);
@@ -380,6 +399,15 @@ export function integrate(b, dt, world = true, out = null) { // [net] out: 재�
     const R = fenceR(phi);
     if (r >= R - 0.12 && r0 < R + 0.3) {
       if (b.y > WALL_H) { if (r >= R) ev.over = true; }
+      else if (b.y > WALL_H - 0.1 && b.vx * b.x + b.vz * b.z > 0) {
+        // [physics 12-02, Unity 물리+] 펜스 위 레일(쿠션 없는 쇠 모서리): 위로 튀며 넘어가거나(홈런) 그라운드로 튕겨 들어옴
+        const nx = b.x / r, nz = b.z / r, vr = b.vx * nx + b.vz * nz; ev.impact = vr;
+        const h = hash01(b.x, b.z, 3.1);
+        b.vy = Math.abs(b.vy) * 0.3 + vr * (0.35 + 0.25 * h) + 0.8;
+        if (h < 0.45) { b.vx -= 0.7 * vr * nx; b.vz -= 0.7 * vr * nz; b.y = WALL_H + 0.02; } // 넘어감
+        else { b.vx -= 1.55 * vr * nx; b.vz -= 1.55 * vr * nz; b.x = nx * (R - 0.15); b.z = nz * (R - 0.15); ev.wall = true; }
+        b.sx = b.sy = b.sz = 0;
+      }
       else {
         const nx = b.x / r, nz = b.z / r, vr = b.vx * nx + b.vz * nz;
         if (vr > 0) {
@@ -442,6 +470,7 @@ export function integrate(b, dt, world = true, out = null) { // [net] out: 재�
       // 흙 바운드는 살짝 불규칙(실제 '이레귤러 바운드') — 결정적이면 매 경기 같은 바운드라 어색
       // (위치 해시로 정함: 클라 보간도 같은 integrate 를 돌리므로 Math.random 이면 서버와 어긋남)
       if (dirt && vin > 2.5) { const hs = Math.sin(Math.round(b.x * 4) * 12.9898 + Math.round(b.z * 4) * 78.233) * 43758.5453, j = (hs - Math.floor(hs) - 0.5) * 0.07; const c = Math.cos(j), sn = Math.sin(j); const vx = b.vx; b.vx = vx * c - b.vz * sn; b.vz = vx * sn + b.vz * c; }
+      if (!dirt && vin > 4) { const j = (hash01(b.x, b.z, 7.7) - 0.5) * 0.045, c = Math.cos(j), sn = Math.sin(j); const vx = b.vx; b.vx = vx * c - b.vz * sn; b.vz = vx * sn + b.vz * c; } // [physics 12-02] 잔디도 고르지 않음 — 흙보다 작게
       if (b.vy < 1.0) b.vy = 0; // 잔 바운드는 구르기로 (떨림 방지)
       if (b.state === 'air' || b.state === 'thrown') b.state = 'ground';
     }
@@ -462,7 +491,38 @@ export function integrate(b, dt, world = true, out = null) { // [net] out: 재�
       }
     }
   }
+  groundQuirks(b, px0, pz0);
   return ev;
+}
+// ═════════ [physics 12-02, Unity 물리+] 땅볼의 불규칙성 ═════════
+//  난수 대신 위치 해시 → 같은 타구면 언제나 같은 결과(서버·클라 외삽·리플레이·Unity 가 같음)
+function hash01(x, z, salt) { const hs = Math.sin(Math.round(x * 8) * 12.9898 + Math.round(z * 8) * 78.233 + salt * 37.719) * 43758.5453; return hs - Math.floor(hs); }
+const BAG_HALF = 0.19, BAG_H = 0.09;
+function groundQuirks(b, px0, pz0) {
+  if (b.holder >= 0 || b.state === 'thrown') return;
+  const vh = Math.hypot(b.vx, b.vz);
+  // 1) 베이스 백(1·2·3루) 맞고 튐 — 낮게 굴러오던 공이 갑자기 솟거나 방향이 틀어짐
+  if (b.y < BAG_H + BALL_R && vh > 2.5) {
+    for (let i = 1; i <= 3; i++) {
+      const bx = BASES[i][0], bz = BASES[i][1];
+      if (Math.abs(b.x - bx) > BAG_HALF + BALL_R || Math.abs(b.z - bz) > BAG_HALF + BALL_R) continue;
+      if ((b.bagHit | 0) & (1 << i)) continue;
+      b.bagHit = (b.bagHit | 0) | (1 << i);
+      const h = hash01(b.x, b.z, i), j = (h - 0.5) * 0.7, c = Math.cos(j), sn = Math.sin(j);
+      const vx = b.vx * 0.8, vz = b.vz * 0.8; b.vx = vx * c - vz * sn; b.vz = vx * sn + vz * c;
+      b.vy = Math.max(b.vy, 1.2 + vh * (0.18 + 0.2 * h)); b.y = Math.max(b.y, BAG_H);
+      b.sx = (b.sx || 0) * 0.3; b.sz = (b.sz || 0) * 0.3;
+      return;
+    }
+  }
+  // 2) 내야 흙 → 잔디 경계(립)에서 빠른 땅볼이 가끔 튐 (불규칙 바운드)
+  if (b.y <= BALL_R + 1e-6 && b.vy === 0 && vh > 9) {
+    const r0 = Math.hypot(px0, pz0), r1 = Math.hypot(b.x, b.z);
+    if (Math.abs(r1 - r0) > 1e-4 && surface(px0, pz0) === 'dirt' && surface(b.x, b.z) === 'grass') {
+      const h = hash01(b.x, b.z, 5.3);
+      if (h < 0.35) { b.vy = 0.6 + vh * (0.06 + 0.12 * h); const j = (h - 0.17) * 0.5, c = Math.cos(j), sn = Math.sin(j); const vx = b.vx; b.vx = vx * c - b.vz * sn; b.vz = vx * sn + b.vz * c; }
+    }
+  }
 }
 // 펜스 무시 비행 비거리
 export function carry(b0) {
