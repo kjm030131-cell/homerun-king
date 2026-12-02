@@ -16,7 +16,7 @@ namespace HomerunKing.EditorTools
         public static void Deterministic()
         {
             Rnd.Mulberry(12345);
-            bool hq = S.HQ; S.HQ = false; // 웹과 같은 적분(서브스텝 없음)으로 비교
+            bool hq = S.HQ; S.HQ = true; // [12-02] 웹 sim 도 같은 240Hz 서브스텝·땅볼 불규칙성 → HQ 켠 채로 비교
             var G = new Game();
             G.applySettings(new Msg { innings = 9, rules = "real" });
             G.addPlayer("h", "host"); G.players["h"].team = "spec";
@@ -35,7 +35,7 @@ namespace HomerunKing.EditorTools
         public static void Run(int N)
         {
             var sw = Stopwatch.StartNew();
-            bool hq = S.HQ; S.HQ = false; // 웹 분포와 비교하는 테스트 → 웹과 같은 적분
+            bool hq = S.HQ; S.HQ = true; // [12-02] 웹도 HQ 물리
             double runs = 0, hits = 0, hr = 0, k = 0, bb = 0, pa = 0, errs = 0, sb = 0; int games = 0;
             for (int g = 0; g < N; g++)
             {
