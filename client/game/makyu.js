@@ -4,15 +4,17 @@
 //  · 시작점은 서버(cleanPath)가 릴리스 지점에 붙이고, 끝점(홈플레이트 위치)이 스트라이크/볼 판정 위치
 //  · 선은 투수 화면에만 그림 (타자에게 궤적 미리보기 금지 원칙)
 import * as THREE from 'three';
-import { RELEASE, MK_N, mkFlightT } from '../../shared/sim.js';
+import { RELEASE, MK_N, mkFlightT, mkKmh, inZoneOf, ZONE } from '../../shared/sim.js';
 
-export function createMakyuDraw({ camera }) {
+// zone(): 지금 타자의 존 {x0,x1,y0,y1}
+export function createMakyuDraw({ camera, zone = () => ZONE }) {
   const cv = document.createElement('canvas');
   cv.id = 'mkDraw';
   Object.assign(cv.style, { position: 'fixed', inset: '0', width: '100%', height: '100%', pointerEvents: 'none', zIndex: '6' });
   document.body.appendChild(cv);
   const g = cv.getContext('2d');
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3();
+  let view = camera; // 그리기 시작한 순간의 시점으로 고정 — 그리는 도중 카메라가 움직여도 그린 화면 그대로 해석
   let stroke = null, fade = null, raf = 0;
   const dpr = () => Math.min(2, devicePixelRatio || 1);
   function resize() { const k = dpr(); if (cv.width !== innerWidth * k || cv.height !== innerHeight * k) { cv.width = innerWidth * k; cv.height = innerHeight * k; } }
@@ -31,7 +33,7 @@ export function createMakyuDraw({ camera }) {
       g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
     }
     if (live) { // 예상 구속(직선 기준)
-      const el = (pts[pts.length - 1].t - pts[0].t) / 1000, kmh = Math.round(18.44 / mkFlightT(el * 1.0) * 3.6), e = pts[pts.length - 1];
+      const el = (pts[pts.length - 1].t - pts[0].t) / 1000, kmh = mkKmh(mkFlightT(el)), e = pts[pts.length - 1];
       g.shadowBlur = 0; g.font = '700 15px Pretendard, system-ui, sans-serif'; g.fillStyle = '#fff'; g.fillText(`~${kmh}km/h`, e.x + 14, e.y - 12);
     }
     g.restore();
@@ -46,10 +48,24 @@ export function createMakyuDraw({ camera }) {
     g.font = '700 13px Pretendard, system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,0.9)'; g.textAlign = 'center'; g.fillText('여기서 그리기 시작', x, y - 26);
     g.restore();
   }
+  // 확대창: 존이 작아서(특히 폰) 끝점을 맞추기 어려움 → 오른쪽 아래(숨긴 미니맵 자리)에 존을 크게 띄우고, 지금 손을 떼면 어디로 들어가는지 표시. 투수 화면에만 보임
+  function lens(pts) {
+    const e = pts[pts.length - 1], w = toWorld(e.x, e.y, 0), z = zone(), k = dpr();
+    const R = Math.min(78, innerHeight * 0.17), cx = innerWidth - R - 16, cy = innerHeight - R - 14, sc = R / 0.62, my = (z.y0 + z.y1) / 2, mx = (z.x0 + z.x1) / 2;
+    const inZ = inZoneOf(z, w[0], w[1]); let dx = (w[0] - mx) * sc, dy = -(w[1] - my) * sc; // 투수 뒤에서 보면 +x(3루)는 화면 오른쪽
+    const L = Math.max(Math.abs(dx), Math.abs(dy)) / (R - 7); if (L > 1) { dx /= L; dy /= L; }
+    g.save(); g.scale(k, k);
+    g.fillStyle = 'rgba(12,23,54,0.82)'; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 1.5;
+    g.beginPath(); g.rect(cx - R, cy - R, R * 2, R * 2); g.fill(); g.stroke();
+    g.strokeStyle = inZ ? '#5be08f' : '#fff'; g.lineWidth = 2; g.strokeRect(cx + (z.x0 - mx) * sc, cy - (z.y1 - my) * sc, (z.x1 - z.x0) * sc, (z.y1 - z.y0) * sc);
+    g.fillStyle = inZ ? '#5be08f' : '#ff8a80'; g.beginPath(); g.arc(cx + dx, cy + dy, 6, 0, Math.PI * 2); g.fill();
+    g.font = '700 12px Pretendard, system-ui, sans-serif'; g.textAlign = 'center'; g.fillText(inZ ? '스트라이크' : '볼', cx, cy + R - 8);
+    g.restore();
+  }
   let hintOn = false;
   function draw() {
     raf = 0; resize(); g.clearRect(0, 0, cv.width, cv.height);
-    if (stroke) line(stroke.pts, 1, true);
+    if (stroke) { line(stroke.pts, 1, true); lens(stroke.pts); }
     else if (fade) { const a = 1 - (performance.now() - fade.t) / 1400; if (a <= 0) fade = null; else line(fade.pts, a, false); }
     else if (hintOn) hint();
     if (stroke || fade || hintOn) raf = requestAnimationFrame(draw);
@@ -59,7 +75,7 @@ export function createMakyuDraw({ camera }) {
   // 화면 점(px) → 깊이 z 평면 위의 월드 점
   function toWorld(x, y, z, prev) {
     ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1);
-    ray.setFromCamera(ndc, camera);
+    ray.setFromCamera(ndc, view);
     plane.constant = -z;
     if (!ray.ray.intersectPlane(plane, hit)) return prev || [RELEASE[0], RELEASE[1], z];
     return [Math.max(-6, Math.min(6, hit.x)), Math.max(0.03, Math.min(6, hit.y)), z];
@@ -86,24 +102,28 @@ export function createMakyuDraw({ camera }) {
     if (Math.hypot(p.x - l.x, p.y - l.y) >= 3) { stroke.pts.push(p); kick(); }
   };
   let onDone = null;
+  function abort() { stroke = null; removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onCancel); kick(); }
+  // 전화·알림·제스처로 터치가 끊긴 것 = 던진 게 아님 → 그리던 선만 버림 (전엔 그대로 던져졌음)
+  const onCancel = (e) => { if (stroke && e.pointerId === stroke.id) abort(); };
   const onUp = (e) => {
     if (!stroke || e.pointerId !== stroke.id) return;
-    removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onUp);
-    const s = stroke; stroke = null;
+    const s = stroke; abort();
     s.pts.push({ x: e.clientX, y: e.clientY, t: performance.now() });
     if (s.pts.length < 5 || len(s.pts) < 80) { kick(); onDone && onDone({ err: '선이 너무 짧아 · 투수 손에서 홈플레이트까지 한붓으로' }); return; }
     fade = { pts: s.pts, t: performance.now() }; kick();
     const r = build(s.pts);
-    r.kmh = Math.round(18.44 / mkFlightT(r.dur) * 3.6);
+    r.kmh = mkKmh(mkFlightT(r.dur));
     onDone && onDone(r);
   };
   return {
     get drawing() { return !!stroke; },
     // 투구 차례인지 (시작점 안내 표시)
-    setActive(on) { if (on !== hintOn) { hintOn = on; kick(); } if (!on && stroke) { stroke = null; kick(); } },
+    setActive(on) { if (on !== hintOn) { hintOn = on; kick(); } if (!on && stroke) abort(); },
     down(e, done) {
+      if (stroke || e.button > 0) return; // 그리는 중 두 번째 손가락·오른쪽 버튼은 무시
+      camera.updateMatrixWorld(); view = camera.clone();
       onDone = done; stroke = { id: e.pointerId, pts: [{ x: e.clientX, y: e.clientY, t: performance.now() }] }; fade = null;
-      addEventListener('pointermove', onMove); addEventListener('pointerup', onUp); addEventListener('pointercancel', onUp);
+      addEventListener('pointermove', onMove); addEventListener('pointerup', onUp); addEventListener('pointercancel', onCancel);
       kick();
     },
     build, // [qa]

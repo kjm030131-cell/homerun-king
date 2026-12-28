@@ -74,3 +74,36 @@ test('마구 대결: 수비는 전부 CPU (사람 투수도 인플레이 땐 수
   const P = cleanPath(mkPath((u) => [L(RELEASE[0], 0, u) + Math.sin(u * Math.PI) * 3, L(RELEASE[1], 0.8, u)]));
   assert.ok(Math.max(...P.map((q) => Math.abs(q[0]))) > 2.5);
 });
+
+// ── [12-28] 점검에서 나온 버그 ──
+const solo = (set = {}) => { const g = new Game({ emit: () => {}, sendTo: () => {} }); g.addPlayer('h', '홈'); g.players.get('h').team = 'home'; g.applySettings({ mode: 'makyu', innings: 1, size: 1, ...set }); g.start(); return g; };
+const ready = (g) => { for (let t = 0; t < 40 && !(g.phase === 'pitch' && g.now >= g.pitchReady); t += 1 / 60) g.tick(1 / 60); };
+
+test('구불구불 크게 그려도 구속은 그린 시간으로만 (300km/h·타구 과속 없음)', () => {
+  const g = duel(); ready(g);
+  g.handle('h', { t: 'mpitch', pts: mkPath((u) => [L(RELEASE[0], 0, u) + Math.sin(u * Math.PI * 8) * 3 * (1 - u), L(RELEASE[1], 0.8, u)]), dur: 0.2 });
+  assert.equal(g.phase, 'pitching'); assert.ok(g.pitch.kmh <= 160, `${g.pitch.kmh}km/h`);
+});
+test('CPU 가 번트 자세면 번트를 댐 (풀스윙 X)', () => {
+  const mr = Math.random; Math.random = seeded(21);
+  try {
+    let n = 0;
+    for (let i = 0; i < 40; i++) { const g = solo(); ready(g); g.buntStance = true; g.handle('h', { t: 'mpitch', pts: straight(), dur: 0.8 }); if (g.aiSwing) { n++; assert.equal(g.aiSwing.mode, 'bunt'); } }
+    assert.ok(n > 10);
+  } finally { Math.random = mr; }
+});
+test('CPU 투수도 마구를 던짐 · 포지션을 뭘로 골라도 사람이 투수', () => {
+  const g = duel(); g.players.get('h').conn = false; toPhase(g, 'pitching', 60);
+  assert.equal(g.pitch.type, 'MK'); assert.equal(g.pitch.path.length, 33); assert.ok(g.pitch.kmh >= 55 && g.pitch.kmh <= 160);
+  const g2 = new Game({ emit: () => {}, sendTo: () => {} }); g2.addPlayer('h', '홈'); g2.players.get('h').team = 'home'; g2.applySettings({ mode: 'makyu' }); g2.players.get('h').pos = 'CF'; g2.start();
+  assert.equal(g2.pitcherCtrl(), 'h');
+});
+test('CPU 팀이 적응: 같은 막판 꺾기만 던지면 뒤로 갈수록 덜 헛침', () => {
+  const mr = Math.random; Math.random = seeded(13);
+  try {
+    const R = seeded(6), g = solo({ diff: 2 }); let e0 = 0, n0 = 0, e1 = 0, n1 = 0;
+    ready(g);
+    for (let i = 0; i < 1200; i++) { if (i % 60 === 0) g.mkSeen = {}; const p = { path: cleanPath(late(R)), T: 0.55, arrive: 10, t0: 9 }; p.tx = p.path[32][0]; p.ty = p.path[32][1]; const s = g.mkCpuSwing(p); if (!s) continue; const e = Math.hypot(s.ax, s.ay); if (i % 60 < 3) { e0 += e; n0++; } else if (i % 60 > 20) { e1 += e; n1++; } }
+    assert.ok(e1 / n1 < e0 / n0 * 0.75, `처음 ${(e0 / n0).toFixed(2)}m → 나중 ${(e1 / n1).toFixed(2)}m`);
+  } finally { Math.random = mr; }
+});

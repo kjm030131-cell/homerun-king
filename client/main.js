@@ -1,7 +1,7 @@
 // main.js — 홈런왕 클라이언트
 import * as THREE from 'three';
 import {
-  Game, HIT_EASE, pitchPos, integrate, fenceR, BASES, MOUND, ZONE, PITCHES, PITCH_KEYS, POS_KO, HOME_SPOT, FOUL, SPRINT_SPEED, FIELD_SPEED,
+  Game, HIT_EASE, inZoneOf, pitchPos, integrate, fenceR, BASES, MOUND, ZONE, PITCHES, PITCH_KEYS, POS_KO, HOME_SPOT, FOUL, SPRINT_SPEED, FIELD_SPEED,
   RELEASE, WINDUP, SWING, PCI, BALL_R, runnerXZ, RULES, inZone, // [gameplay] RULES: 모드별 퍼펙트 투구 구간 · PCI 타격 · [pitch] inZone: 지나간 공 볼/스트 색
   setWind,
 } from '../shared/sim.js';
@@ -726,7 +726,8 @@ canvas.addEventListener('pointerdown', (e) => {
   mouseRaw.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   if (screen !== 'game' || !S) return;
   if (replay.active) { replay.stop(); return; }
-  if (makyuTurn()) { if (intro) endIntro(); mkDraw().down(e, onMakyuDrawn); return; } // [makyu] 투수 차례: 한붓 그리기
+  if (S.mkp && !S.mo && intro && getRole().pitcher) { endIntro(); return; } // [makyu] 소개 컷 중 첫 터치는 컷 넘기기만 (그 화면에서 그리면 카메라가 바뀌어 엉뚱한 데로 감)
+  if (makyuTurn()) { mkDraw().down(e, onMakyuDrawn); return; } // [makyu] 투수 차례: 한붓 그리기
   if (intro && !getRole().pitcher) { endIntro(); return; }
   const role = getRole();
   if (S.mo) return; // [motion] 모션 플레이 경기: 클릭으로 스윙·투구 안 함 — 핸드폰·웹캠 동작으로만
@@ -813,9 +814,9 @@ function gaugeLevel(t) {
   return Math.max(0, GAUGE_MAX - (u - GAUGE_MAX));
 }
 // [makyu] 마구 대결: 사람 투수는 게이지·구종 대신 화면에 선을 그려서 던짐 (client/game/makyu.js)
-let _mkDraw = null;
-const mkDraw = () => (_mkDraw ||= createMakyuDraw({ camera }));
-function makyuTurn() { if (!S || !S.mkp || S.mo || S.ph !== 'pitch' || camRig.peek) return false; return getRole().pitcher; }
+let _mkDraw = null, mkTurn = false;
+const mkDraw = () => (_mkDraw ||= createMakyuDraw({ camera, zone: () => (S && S.zn ? { x0: S.zn[0], x1: S.zn[1], y0: S.zn[2], y1: S.zn[3] } : ZONE) }));
+function makyuTurn() { if (!S || !S.mkp || S.mo || S.ph !== 'pitch' || camRig.peek || intro || replay.active || camMode !== 'pitch') return false; return getRole().pitcher; }
 function onMakyuDrawn(r) {
   if (r.err) { feedback(r.err, '#ff8a80'); return; }
   if (!S || S.ph !== 'pitch' || !net) return;
@@ -872,7 +873,7 @@ function moveDir() {
 function updateControl(dt) {
   const role = getRole();
   const prePitch = S && S.ph === 'pitch' && role.fi >= 0 && role.pos !== 'P' && role.pos !== 'C';
-  if (!S || (S.ph !== 'live' && !prePitch) || role.fi < 0 || screen !== 'game') { ctl.active = false; return; }
+  if (!S || (S.ph !== 'live' && !prePitch) || role.fi < 0 || screen !== 'game' || S.mkp) { ctl.active = false; return; } // [makyu] 수비는 전부 CPU
   const f = S.fl[role.fi];
   // [ui] 첫 수비 안내(한 번만): 타구가 처음 내 쪽으로 왔을 때
   if (S.ph === 'live' && !S.mo && !fldTipShown && store.get('fldTip') !== '1') { fldTipShown = true; store.set('fldTip', '1'); toast(TOUCH ? '수비: 왼쪽 스틱으로 공 쪽으로 · 잡으면 송구 버튼(추천 베이스)' : '수비: 방향키로 공 쪽만 눌러도 따라가요 · 잡으면 Space = 추천 송구 · 1/2/3 = 그 루로 · 4 = 홈 · R = 중계'); }
@@ -1397,7 +1398,7 @@ function updateBall(dt, t, role, pitchPhase) {
         pitchFb = true;
         if (!(contactFreeze && contactFreeze.pid === p.id)) bus.emit('cue:mitt', { pid: p.id, kmh: p.kmh }); // [audio] 화면에서 공이 미트에 닿는 순간
       }
-      if (sv > 1.0 && (role.batter || role.pitcher || camMode === 'tv')) { crossMark.visible = true; crossMark.position.set(p.tx, p.ty, 0.02); crossMark.material.color.set(inZone(p.tx, p.ty) ? '#ffd23a' : '#5bc8ff'); } // [pitch] 지나간 '뒤'에만: 노랑 = 존 통과(스트라이크), 하늘색 = 볼 — 존 감 익히기용 사후 피드백
+      if (sv > 1.0 && (role.batter || role.pitcher || camMode === 'tv')) { crossMark.visible = true; crossMark.position.set(p.tx, p.ty, 0.02); crossMark.material.color.set((s.zn ? inZoneOf({ x0: s.zn[0], x1: s.zn[1], y0: s.zn[2], y1: s.zn[3] }, p.tx, p.ty) : inZone(p.tx, p.ty)) ? '#ffd23a' : '#5bc8ff'); } // [pitch] 지나간 '뒤'에만: 노랑 = 존 통과(스트라이크), 하늘색 = 볼 — 존 감 익히기용 사후 피드백
     }
   } else if (ballL && (s.ph === 'live' || s.ph === 'result')) {
     if (ballL.h >= 0) {
@@ -1594,7 +1595,7 @@ function updateHUD() {
   if (S.mo && role.batter) { const mc = motion && motion.active() ? motion.updateCursor() : null; if (mc && camMode !== 'intro') PCIv.update(mc, mode, hitEase(), false, camera, SWING.bunt.R); else pci.visible = false; } // [motion] 모션 경기: 핸드폰 기울기 커서(없으면 숨김)
   else if (a && role.batter && camMode !== 'intro') PCIv.update(a, mode, hitEase(), pciHot, camera, SWING.bunt.R); // [gameplay] 정타/강타 크기 다름, 그려진 크기 = 판정 크기
   if (camMode === 'intro') { pci.visible = false; aimMark.visible = false; }
-  if (role.pitcher && s.ph === 'pitch' && camMode !== 'intro') {
+  if (role.pitcher && s.ph === 'pitch' && camMode !== 'intro' && !(s.mkp && !s.mo)) { // [makyu] 그려서 던지니 조준점 없음
     const aim = gauge ? gauge.aim : a;
     if (aim) { aimMark.visible = true; aimMark.position.set(aim[0], aim[1], 0.01); aimMark.lookAt(camera.position); }
   }
@@ -1655,7 +1656,9 @@ const RNOW = (window.__RNOW = performance.now.bind(performance)); // 가상 시�
 const PF = (k) => { const P = window.__prof; if (!P) return; const t = RNOW(); P.cur[k] = (P.cur[k] || 0) + t - P.t; P.t = t; }; // [perf] window.__prof = { t, cur, top } 로 켜면 프레임 구간별 시간
 function frameBody(now, manual) {
   const PR = window.__prof; if (PR) { PR.t = RNOW(); PR.t0 = PR.t; PR.cur = {}; }
-  if (S && S.mkp) mkDraw().setActive(screen === 'game' && makyuTurn()); else if (_mkDraw) _mkDraw.setActive(false); // [makyu] 시작점 안내
+  { const on = !!(S && S.mkp) && screen === 'game' && makyuTurn(); // [makyu] 시작점 안내 + 그리는 동안 조이스틱·미니맵 숨김(그릴 자리를 가림)
+    if (on || _mkDraw) mkDraw().setActive(on);
+    if (on !== mkTurn) { mkTurn = on; document.body.classList.toggle('mkturn', on); } }
   try { frameBody2(now, manual); } finally { if (PR) { const tot = RNOW() - PR.t0; if (tot > (PR.th || 25)) { PR.top.push([Math.round(tot), S && S.ph, Object.entries(PR.cur).filter((e) => e[1] > 3).map((e) => e[0] + ':' + Math.round(e[1])).join(' ')]); PR.top.sort((a, b) => b[0] - a[0]); PR.top.length = Math.min(PR.top.length, 15); } } }
 }
 function frameBody2(now, manual) {
