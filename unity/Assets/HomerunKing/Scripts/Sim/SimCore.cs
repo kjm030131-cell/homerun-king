@@ -329,7 +329,7 @@ namespace HomerunKing.Sim
         }
 
         // [Unity 물리] 공 적분 서브스텝: 한 번에 최대 1/SUBSTEP_HZ 초씩 나눠 적분 → 빠른 타구(45m/s)도 한 스텝 19cm 이하.
-        // 펜스 관통·바운드 높이 오차가 사라지고, 화면 프레임률과 무관하게 같은 궤적. 웹과 비트 단위 비교(SimParityTest)할 땐 HQ=false.
+        // 펜스 관통·바운드 높이 오차가 사라지고, 화면 프레임률과 무관하게 같은 궤적. [12-02] 웹 sim(shared/sim.js PHYS)도 같은 방식이라 HQ=true 가 웹과 같음.
         public static bool HQ = true;
         public const double SUBSTEP_HZ = 240;
         static readonly IntegrateEv subEv = new IntegrateEv();
@@ -477,7 +477,7 @@ namespace HomerunKing.Sim
             return ev;
         }
 
-        // ═════════ [물리+] 땅볼의 불규칙성 (HQ 전용, 웹 비교 테스트에선 꺼짐) ═════════
+        // ═════════ [물리+] 땅볼의 불규칙성 (HQ — 웹 sim groundQuirks 와 같음) ═════════
         //  난수 대신 위치 해시 → 같은 타구면 언제나 같은 결과(온라인 락스텝·리플레이에서 양쪽이 같음)
         static double Hash01(double x, double z, double salt)
         {

@@ -308,6 +308,32 @@ function placeBatFrame(frame, T) {
   frame.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...F.dir).normalize());
 }
 
+// [anim 12-02, Unity GameSceneBuilder.RunSpeed 와 같은 방식] 제자리 달리기 클립의 실제 지면 속도(m/s) 측정:
+//  발이 땅에 붙어 있는 동안 발이 몸 뒤로 미끄러지는 속도 = 몸이 앞으로 가야 하는 속도. 재생 속도 = 실제 이동 속도 / 이 값 → 발 미끄러짐 없음
+//  (예전엔 run 3.6 · sprint 7.0 을 손으로 넣은 값). manifest 에 speed 를 직접 적으면 그 값 우선(speedManual)
+export function groundSpeed(clip, tpl) {
+  if (!clip || !tpl) return 0;
+  const m = SkeletonUtils.clone(tpl), mixer = new THREE.AnimationMixer(m), feet = [];
+  m.traverse((o) => { if (o.isBone && (o.name === 'LeftFoot' || o.name === 'RightFoot')) feet.push(o); });
+  if (feet.length < 2) return 0;
+  mixer.clipAction(clip).play();
+  const n = Math.max(8, Math.round(clip.duration * 120)), dt = clip.duration / n, P = feet.map(() => []);
+  for (let i = 0; i <= n; i++) { mixer.setTime(i * dt); m.updateMatrixWorld(true); feet.forEach((f, k) => P[k].push(f.getWorldPosition(new THREE.Vector3()))); }
+  mixer.stopAllAction(); mixer.uncacheRoot(m);
+  let sum = 0, cnt = 0;
+  for (const L of P) {
+    const minY = Math.min(...L.map((v) => v.y));
+    for (let i = 0; i < n; i++) { if (L[i].y > minY + 0.03 || L[i + 1].y > minY + 0.03) continue; sum += Math.hypot(L[i + 1].x - L[i].x, L[i + 1].z - L[i].z) / dt; cnt++; }
+  }
+  return cnt ? sum / cnt : 0;
+}
+function measureLoco(e, tpl) {
+  try {
+    const v = groundSpeed(e.clip, tpl), lo = e.name === 'sprint' ? 5 : 2.2, hi = e.name === 'sprint' ? 11 : 7;
+    if (v >= lo && v <= hi) { e.cfg.speedDefault = e.cfg.speed; e.cfg.speed = Math.round(v * 100) / 100; e.measured = e.cfg.speed; }
+    else console.warn(`[anim] ${e.name} 지면 속도 측정 이상(${v.toFixed(2)}m/s) → ${e.cfg.speed} 유지`);
+  } catch (err) { console.warn('[anim] 속도 측정', err.message); }
+}
 // GLB 가 없을 때 쓰는 단순 장비(머리 크기에 맞춤) — 새 몸에 옛 장비가 둥둥 뜨지 않게
 const STD = new Map();
 const std = (c, r = 0.7, mt = 0) => { const k = c + r + mt; if (!STD.has(k)) STD.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: mt })); return STD.get(k); };
@@ -371,7 +397,7 @@ export function loadLib({ dir = MODEL_DIR, onClip = null } = {}) {
     if (FILES.mask) try { const t = await new THREE.TextureLoader().loadAsync(url('mask', FILES.mask)); t.flipY = false; t.colorSpace = THREE.NoColorSpace; lib.maskTex = t; } catch { /* 자동 판정 */ }
     // [motion] 원본 애니메이션(e.src)은 ?animlab(구간 다시 자르기)에서만 들고 있음 — 게임에선 잘라 만든 클립만 남겨 클립 메모리 절반
     const keepSrc = typeof location !== 'undefined' && /[?&]animlab\b/.test(location.search);
-    const addClip = (name, gltf) => { try { const e = prepClip(name, gltf.animations, T); if (keepSrc) e.src = gltf.animations; e.index = lib.clipList.length; lib.clipList.push(e); lib.clips.set(name, e); if (onClip) onClip(e); return e; } catch (err) { console.warn('[anim] 클립', name, err.message); return null; } };
+    const addClip = (name, gltf) => { try { const e = prepClip(name, gltf.animations, T); if (e.cfg.speed && !e.cfg.speedManual) measureLoco(e, T.tpl); if (keepSrc) e.src = gltf.animations; e.index = lib.clipList.length; lib.clipList.push(e); lib.clips.set(name, e); if (onClip) onClip(e); return e; } catch (err) { console.warn('[anim] 클립', name, err.message); return null; } };
     const getClip = (name) => loader.loadAsync(X && X.anim && X.anim[name] ? X.anim[name] : dir + 'anim/' + name + '.glb').then((g) => addClip(name, g)).catch(() => { lib.missing.push(name); return null; });
     await Promise.all(EARLY.map(getClip));
     // 필수 클립이 빠지면 게임은 옛 몸 유지(LIB 를 비워 둠) — 그래도 ?animlab 에서 있는 클립은 볼 수 있게 lib 는 돌려준다

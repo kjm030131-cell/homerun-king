@@ -306,14 +306,21 @@ function startLocal(name, o) {
   const me = game.players.get('me'); me.team = o.team; me.pos = o.pos; me.bats = cfg.bats || 'R'; // [lefty]
   game.applySettings({ mode: o.mode, innings: o.inn, derbyOuts: o.mode === 'derby' ? Math.max(5, o.inn * 3) : 10, diff: o.diff, clubs: o.clubs || [0, 1], pitRot: 'fixed', fieldCtl: o.fld || 'auto', mo: o.mo || 0, tod: o.tod || 'night', hitEase: o.hitEase ?? 1, rules: o.rules }); // [gameplay] rules: 'real' | 'casual' (ui가 메뉴에서 넘겨줄 것)
   applyClubs(game.set.clubs);
-  let last = performance.now();
+  // [physics 12-02, Unity GameDirector 와 같음] 시뮬은 1/60초 고정 틱(서버 Room 과 같은 간격) — 예전엔 타이머가 늦게 온 만큼(최대 0.1초) 한 번에 굴려서
+  //  프레임마다 물리 간격이 들쭉날쭉 → 같은 타구도 결과가 조금씩 달랐음. 밀린 시간은 고정 틱 여러 번으로 따라잡음(최대 6틱, 그 이상은 버림)
+  const STEP = 1 / 60;
+  let last = performance.now(), acc = 0;
   const tickFn = () => {
     const t = performance.now(); const dt = Math.min(0.1, (t - last) / 1000); last = t;
     if (dt <= 0 || (net && net.paused)) return; // [ui] 혼자하기 일시정지 (Esc 메뉴)
-    game.tick(dt);
-    // [motion] 혼자 하는 스크린야구: 내가 칠 차례가 아닌 수비 이닝(CPU끼리)은 2배속
-    if (game.set.mo === 2 && game.fieldTeam === o.team && game.phase !== 'over') game.tick(dt);
-    handleMsg(game.snapshot(true)); // [gameplay] true: 이벤트(ev)도 같이
+    acc += dt; let n = 0;
+    while (acc >= STEP - 1e-6 && n < 6) {
+      game.tick(STEP); acc -= STEP; n++;
+      // [motion] 혼자 하는 스크린야구: 내가 칠 차례가 아닌 수비 이닝(CPU끼리)은 2배속
+      if (game.set.mo === 2 && game.fieldTeam === o.team && game.phase !== 'over') game.tick(STEP);
+    }
+    if (acc >= STEP) acc = 0;
+    if (n) handleMsg(game.snapshot(true)); // [gameplay] true: 이벤트(ev)도 같이
   };
   const iv = setInterval(tickFn, 1000 / 60);
   net = { send: (m) => game.handle('me', m), close: () => clearInterval(iv), local: true, game };

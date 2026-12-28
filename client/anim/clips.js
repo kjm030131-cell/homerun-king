@@ -15,7 +15,7 @@ export const FILES = {
 // 게임 클립 이름(고정) → 파일/재생 규칙
 //  loop    : 반복 여부
 //  lockXZ  : 엉덩이(Hips) 수평 이동 제거(제자리) — 게임이 위치를 직접 움직이는 동작은 true
-//  speed   : 제자리 이동 클립의 원래 속도(m/s) — 실제 이동 속도에 맞춰 재생 속도를 바꿈(발 미끄러짐 방지)
+//  speed   : 제자리 이동 클립의 원래 속도(m/s) — 실제 이동 속도에 맞춰 재생 속도를 바꿈(발 미끄러짐 방지). [12-02] 로딩 때 발 디딤으로 자동 측정(loader.groundSpeed), 아래 값은 측정 실패 시 기본값
 //  trim    : [시작초, 끝초] 잘라 쓰기 (null = 전체)
 //  yaw     : 클립이 바라보는 방향 보정(도). 모든 클립은 '+z(앞)를 본다'로 맞춘다
 //  kmap    : 게임 진행도 k(0~1+) → 마커 이름. 이 클립을 시간이 아니라 진행도로 '긁어서(scrub)' 쓴다
@@ -112,7 +112,7 @@ export function mergeManifest(m) {
   if (!m || typeof m !== 'object') return;
   const deep = (dst, src) => { for (const k in src) { const v = src[k]; if (v && typeof v === 'object' && !Array.isArray(v) && dst[k] && typeof dst[k] === 'object' && !Array.isArray(dst[k])) deep(dst[k], v); else dst[k] = v; } };
   if (m.files) deep(FILES, m.files);
-  if (m.clips) for (const k in m.clips) { if (!CLIPS[k]) CLIPS[k] = { loop: false, optional: true }; deep(CLIPS[k], m.clips[k]); }
+  if (m.clips) for (const k in m.clips) { if (!CLIPS[k]) CLIPS[k] = { loop: false, optional: true }; deep(CLIPS[k], m.clips[k]); if (m.clips[k] && m.clips[k].speed != null) CLIPS[k].speedManual = true; } // [anim 12-02] 직접 적은 속도는 자동 측정보다 우선
   if (m.fit) deep(FIT, m.fit);
   if (m.body) deep(BODY, m.body);
 }
