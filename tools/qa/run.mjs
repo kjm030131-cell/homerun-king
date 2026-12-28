@@ -28,6 +28,7 @@ export const SCENARIOS = {
   'game-casual': { rules: 'casual', mode: 'game', inn: '3', pos: 'any', sec: 700, desc: '캐주얼 3이닝' },
   'game-pitcher': { rules: 'real', mode: 'game', inn: '1', pos: 'P', team: 'home', sec: 400, desc: '투수(홈팀) 1이닝 — 투구·수비' },
   'game-cf': { rules: 'real', mode: 'game', inn: '1', pos: 'CF', team: 'home', fld: 'pos', sec: 400, desc: '중견수 직접 조작' },
+  makyu: { rules: 'casual', mode: 'makyu', inn: '1', team: 'away', sec: 240, desc: '마구 대결 — CPU 마구를 치기 + 내 투구 차례(봇은 안 그려서 시간 초과 자동 투구)' },
   derby: { rules: 'real', mode: 'derby', inn: '3', sec: 500, desc: '홈런 더비' },
   practice: { rules: 'real', mode: 'practice', sec: 400, desc: '타격 연습 (수백 번 스윙)' },
   'legacy-game': { q: '?legacy', rules: 'real', mode: 'game', inn: '3', pos: 'any', sec: 600, desc: '옛 몸(?legacy) 리얼' },

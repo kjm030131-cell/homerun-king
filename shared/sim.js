@@ -162,6 +162,26 @@ export function pathPos(P, s) {
 export const MK_N = 33; // 궤적 샘플 수
 // 그린 시간(초) → 비행 시간: 빨리 그릴수록 빠른 공 (0.42초 ≈ 158km/h ~ 1.05초 ≈ 63km/h, 직선 기준)
 export const mkFlightT = (dur) => clamp(0.3 + clamp(Number(dur) || 0.8, 0.12, 3) * 0.42, 0.42, 1.05);
+// 구속 표시·타구 세기 기준 = 직선 거리 / 비행 시간 (클라 예상 구속과 같은 식). [12-28] 전엔 구불구불한 선 길이로 재서 300km/h 가 넘고 그만큼 타구도 세졌음
+export const mkKmh = (T) => Math.round(18.44 / T * 3.6);
+// 두 궤적이 얼마나 비슷한가(m, 비행 8지점의 좌우·높이 차 + 진행 차 1/6)
+export function pathDist(A, B) { let d = 0; for (let i = 1; i <= 8; i++) { const a = pathPos(A, i / 8), b = pathPos(B, i / 8); d += (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + ((a[2] - b[2]) / 6) ** 2; } return Math.sqrt(d / 8); }
+// CPU 투수의 마구: 목표(tx,ty)로 끝나는 궤적 한 종류. A = 휘는 세기
+export function makeMakyu(tx, ty, A) {
+  const kind = ['curve', 'late', 'change', 'rise', 'snake'][(Math.random() * 5) | 0], sd = Math.random() < 0.5 ? -1 : 1, bk = rand(0.45, 0.62), pts = [];
+  for (let i = 0; i < MK_N; i++) {
+    const t = i / (MK_N - 1);
+    const u = kind === 'change' ? t * (1.35 - 0.35 * t) : kind === 'late' ? t * (0.85 + 0.15 * t) : t; // 완급: 체인지업 = 처음 빠르고 끝에 느리게
+    let x = RELEASE[0] + (tx - RELEASE[0]) * u, y = RELEASE[1] + (ty - RELEASE[1]) * u;
+    if (kind === 'curve') { x += sd * A * Math.sin(Math.PI * u); y += 0.5 * A * Math.sin(Math.PI * u); }
+    else if (kind === 'change') y += 0.7 * A * Math.sin(Math.PI * u);
+    else if (kind === 'rise') y -= 0.8 * A * Math.sin(Math.PI * u) * (y > 0.9 ? 1 : 0.6);
+    else if (kind === 'snake') x += sd * 0.8 * A * Math.sin(2 * Math.PI * u);
+    else { const k = clamp((u - bk) / (1 - bk), 0, 1), w = 1 - k * k * (3 - 2 * k); x += sd * A * Math.min(1, u / bk) * w; }
+    pts.push([x, y, RELEASE[2] * (1 - u)]);
+  }
+  return cleanPath(pts);
+}
 // 들어온 궤적 정리: 샘플 수 고정, 숫자·범위 검사, z 단조 감소(릴리스 → 0), 시작점을 릴리스 지점으로 서서히 붙임
 export function cleanPath(raw) {
   if (!Array.isArray(raw) || raw.length < 4 || raw.length > 200) return null;
@@ -190,9 +210,9 @@ export function mkPredict(p, sr) {
 }
 // CPU 타자가 마구를 보는 눈 (난이도별): read = 몇 % 지점에서 처음 판단, react = 도착 몇 초 전까지 다시 보고 고침, adj = 고치는 정도, skill = 스윙 오차, trust = 예측이 존 밖이어도 존 쪽으로 걷어내기
 export const MK_EYE = [
-  { read: 0.42, react: 0.27, adj: 0.2, skill: 1.4, chase: 0.42, trust: 0.15 },
-  { read: 0.56, react: 0.2, adj: 0.55, skill: 1.0, chase: 0.32, trust: 0.35 },
-  { read: 0.66, react: 0.15, adj: 0.75, skill: 0.75, chase: 0.22, trust: 0.5 },
+  { read: 0.42, react: 0.27, adj: 0.2, skill: 1.4, chase: 0.42, trust: 0.15, learn: 0.4 },
+  { read: 0.56, react: 0.2, adj: 0.55, skill: 1.0, chase: 0.32, trust: 0.35, learn: 0.62 },
+  { read: 0.66, react: 0.15, adj: 0.75, skill: 0.75, chase: 0.22, trust: 0.5, learn: 0.75 },
 ];
 export function inZone(x, y) {
   return x >= ZONE.x0 - BALL_R && x <= ZONE.x1 + BALL_R && y >= ZONE.y0 - BALL_R && y <= ZONE.y1 + BALL_R;
@@ -835,7 +855,7 @@ export class Game {
     this.hits = [0, 0];
     this.errs = [0, 0];
     this.stats = new Map(); this.pstats = new Map(); this.pa0 = null;
-    this.stam = new Map();
+    this.stam = new Map(); this.mkSeen = {};
     this.ball = null; this.pitch = null; this.play = null; this.walkoff = false;
     this.lastPitch = null; this.lastHit = null; this.hrEv = null;
     this.innLim = 0; this.startT = this.now; this.mercy = false;
@@ -858,11 +878,11 @@ export class Game {
     this.walkoff = false;
     // 포지션 배정: 선호 포지션 우선, 나머지는 이닝마다 투수가 돌아가게
     const humans = this.humans(this.fieldTeam);
-    const rotMode = this.set.pitRot;
+    const mk = this.set.mkp, rotMode = mk && this.set.pitRot !== 'cpu' ? 'inning' : this.set.pitRot; // [makyu] 수비가 전부 CPU 라 다른 포지션을 고르면 할 일이 없음 → 포지션 상관없이 돌아가며 투수
     const order = rotMode === 'cpu' ? HUMAN_ORDER.filter((q) => q !== 'P') : HUMAN_ORDER;
     const taken = new Map();
     // 이닝/타자 교대 모드면 투수는 사람끼리 돌아가며 (선호 포지션보다 우선)
-    const pc = humans.filter((h) => h.pos === 'any' || h.pos === 'P'); // 다른 포지션 고른 사람은 투수 순번에서 빠짐
+    const pc = humans.filter((h) => mk || h.pos === 'any' || h.pos === 'P'); // 다른 포지션 고른 사람은 투수 순번에서 빠짐
     if ((rotMode === 'inning' || rotMode === 'batter') && pc.length) {
       const k = this.halfCount[this.fieldTeam]++ % pc.length;
       taken.set('P', pc[k].id);
@@ -1089,20 +1109,31 @@ export class Game {
     this.pendPitch = null;
     const path = cleanPath(m.pts);
     if (!path) return;
+    this.throwMakyu(path, mkFlightT(m.dur), true);
+  }
+  throwMakyu(path, T, human) {
     this.snapBattery();
-    const T = mkFlightT(m.dur), n = path.length - 1, end = path[n];
-    let len = 0; for (let i = 1; i <= n; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]);
+    const end = path[path.length - 1];
     const st = this.stamina(); st.sta = Math.max(0, st.sta - 1.4 * this.R.staminaMul); st.pc++;
     const t0 = this.now + WINDUP;
-    this.pitch = { id: ++this.seq, type: 'MK', path, tx: r2(end[0]), ty: r2(end[1]), bx: 0, by: 0, k: 2, dc: 0, t0: r2(t0), T: Math.round(T * 1000) / 1000, kmh: Math.round(len / T * 3.6), swung: false, swingAt: null, res: null, mode: null };
+    this.pitch = { id: ++this.seq, type: 'MK', path, tx: r2(end[0]), ty: r2(end[1]), bx: 0, by: 0, k: 2, dc: 0, t0: r2(t0), T: Math.round(T * 1000) / 1000, kmh: mkKmh(T), swung: false, swingAt: null, res: null, mode: null };
     const p = this.pitch; p.arrive = p.t0 + p.T;
     this.phase = 'pitching';
-    this.ev('windup', { pid: p.id, rel: p.t0, arr: r2(p.arrive), human: 1, set: 0.35, kick: 1.25, peak: 1.45, dur: WINDUP, b: this.balls, s: this.strikes, o: this.outs, on: [1, 2, 3].map((k) => (this.runners.some((r) => !r.out && !r.scored && r.b === k) ? 1 : 0)), sc: [...(this.score || [0, 0])] });
+    this.ev('windup', { pid: p.id, rel: p.t0, arr: r2(p.arrive), human: human ? 1 : 0, set: 0.35, kick: 1.25, peak: 1.45, dur: WINDUP, b: this.balls, s: this.strikes, o: this.outs, on: [1, 2, 3].map((k) => (this.runners.some((r) => !r.out && !r.scored && r.b === k) ? 1 : 0)), sc: [...(this.score || [0, 0])] });
     this.pitchCatch = { pid: p.id, at: p.arrive, kmh: p.kmh };
     this.runnersBefore = this.runners.map((r) => ({ ...r }));
     for (const r of this.runners) if (r.steal) { r.target = r.b + 1; r.stealT = t0 - 0.95; }
     p.hbp = p.tx * (this.batter.h || 1) > 0.56 && p.ty > 0.2 && p.ty < 1.75;
     this.aiSwing = this.batterIsCPU() && !p.hbp ? this.mkCpuSwing(p) : null;
+  }
+  // CPU 투수도 마구 대결에선 마구를 던짐 (전엔 일반 구종만 던져서 내가 타자일 땐 그냥 정규 경기였음)
+  aiMakyu() {
+    const d = this.set.diff, Z = this.zoneNow(), zoneP = this.balls === 3 ? 0.88 : this.strikes === 2 && this.balls < 2 ? 0.5 : 0.62;
+    let tx, ty;
+    if (Math.random() < zoneP) { tx = rand(Z.x0 + 0.03, Z.x1 - 0.03); ty = rand(Z.y0 + 0.03, Z.y1 - 0.03); }
+    else if (Math.random() < 0.5) { tx = (Math.random() < 0.5 ? -1 : 1) * rand(0.32, 0.46); ty = rand(0.45, 1.1); } else { tx = rand(-0.2, 0.2); ty = rand(0.18, 0.36); }
+    const T = rand(...[[0.78, 1.0], [0.66, 0.9], [0.54, 0.78]][d]) * (this.batterIsCPU() ? 1 : HIT_SLOW[this.set.hitEase] || 1);
+    this.throwMakyu(makeMakyu(tx, ty, rand(0.5, 1) * [0.5, 0.8, 1.15][d]), T, false);
   }
   // CPU 타자: 궤적을 read 지점까지 보고 예측 → 도착 react 초 전에 다시 보고 adj 만큼 수정. 늦게 꺾이고 빠른 공일수록 못 따라감
   mkCpuSwing(p) {
@@ -1110,7 +1141,18 @@ export class Game {
     const sr = clamp(B.read + gauss() * 0.03, 0.15, 0.95), e1 = mkPredict(p, sr);
     const s2 = clamp(1 - B.react / p.T, sr, 0.97), e2 = s2 > sr + 0.02 ? mkPredict(p, s2) : e1;
     let px = e1[0] + (e2[0] - e1[0]) * B.adj, py = e1[1] + (e2[1] - e1[1]) * B.adj, dtE = e1[2] + (e2[2] - e1[2]) * B.adj;
-    px += gauss() * 0.05 * B.skill; py += gauss() * 0.05 * B.skill; dtE += gauss() * 0.028 * B.skill * Math.sqrt(0.6 / p.T);
+    // [12-28] 눈에 익음: 비슷한 궤적을 또 던지거나, 계속 막판에 꺾는 수법만 쓰면 CPU 팀이 적응 (전엔 늦게 꺾기만 하면 난이도 상관없이 80~95% 삼진)
+    const seen = (this.mkSeen ||= {})[this.batTeam] ||= { paths: [], off: [] };
+    const near = seen.paths.reduce((m, q) => Math.min(m, pathDist(q, p.path)), 9), fam = 0.85 * Math.exp(-((near / 0.22) ** 2));
+    const trick = clamp(seen.off.reduce((x, v) => x + v, 0) / 8 / 0.45, 0, 1) * B.learn, known = Math.max(fam, trick);
+    seen.paths.push(p.path); if (seen.paths.length > 30) seen.paths.shift();
+    seen.off.push(Math.min(1, Math.hypot(e1[0] - p.tx, e1[1] - p.ty))); if (seen.off.length > 8) seen.off.shift();
+    px += (p.tx - px) * known; py += (p.ty - py) * known; dtE *= 1 - known;
+    px += gauss() * 0.075 * B.skill; py += gauss() * 0.075 * B.skill; dtE += gauss() * 0.042 * B.skill * Math.sqrt(0.6 / p.T);
+    if (this.buntStance) { // 번트 자세면 번트 (전엔 자세만 잡고 풀스윙)
+      if (!inZoneOf(this.zoneNow(), px, py) && Math.random() < 0.75) return null;
+      return { at: Math.max(p.t0 + 0.05, p.arrive + clamp(dtE, -0.5, 0.5)), dt: clamp(dtE, -0.5, 0.5), ax: px - p.tx, ay: py - p.ty + 0.02, mode: 'bunt' };
+    }
     const zn = this.zoneNow(), inZ = inZoneOf(zn, px, py), edge = edgeOf(zn, px, py);
     let ps = inZ ? 0.9 : Math.max(0.02, B.chase * (1 - edge * 2.5));
     if (this.strikes === 2) ps = inZ ? 0.98 : Math.min(0.95, ps * 1.5);
@@ -1126,6 +1168,7 @@ export class Game {
   }
 
   aiPitch() {
+    if (this.set.mkp && this.mode === 'game') return this.aiMakyu(); // [makyu]
     if (this.mode === 'derby' && this.dy && this.dy.pr) { // 타격 연습: 실전 구종·코스 (70% 스트라이크)
       const keys = ['FB', 'FB', 'FB', 'TS', 'SL', 'CB', 'CH', 'SP'];
       const type = this.ppick && this.ppick !== 'MIX' && PITCHES[this.ppick] ? this.ppick : keys[(Math.random() * keys.length) | 0];
@@ -2037,7 +2080,7 @@ export class Game {
           if (this.mode === 'derby') { this.say(this.dy && this.dy.pr ? (inZone(p.tx, p.ty) ? '스트라이크 (놓침)' : '볼 · 잘 참았어') : '패스', false); this.pause(this.dy && this.dy.pr ? 1.1 : 0.9, 'pitch'); }
           else if (p.hbp) this.hitByPitch();
           else {
-            const wild = (p.ty < 0.22 || Math.abs(p.tx) > 0.62) && this.runners.some((r) => !r.out && !r.scored && !r.steal) && Math.random() < 0.14;
+            const wild = (p.ty < 0.22 || Math.abs(p.tx) > 0.62) && this.runners.some((r) => !r.out && !r.scored && !r.steal) && Math.random() < (p.path && (Math.abs(p.tx) > 1.1 || p.ty > 2.1) ? 0.9 : 0.14); // [makyu] 포수가 못 닿는 공은 거의 폭투
             const zn = this.zoneNow(), strike = inZoneOf(zn, p.tx, p.ty);
             // [ABS 챌린지] 리얼: 주심이 콜(경계 근처는 가끔 틀림) → 3초 안에 손해 본 쪽 사람이 챌린지 → 슬로모션 ABS 판독
             let call = this.umpCall(zn, p.tx, p.ty, strike);

@@ -260,6 +260,7 @@ export function hudFrame(c, role, f) {
     keysL = role.holding ? [['Space', '추천 베이스(금색) 송구'], ['1 2 3 4', '베이스 지정'], ...(OF.includes(role.pos) ? [['R', '중계(커트맨)']] : []), ['꾹 누르기', '강송구']]
       : [['WASD', '이동'], ['Shift', '질주'], ['Space', '점프'], ['C', '다이빙'], ...(s.fc === 'auto' ? [['Q', '선수 전환']] : []), ['드래그', '시점 회전'], ['V', '시점']];
     tip = role.holding ? '' : f.landChase ? '주황 원(낙구 지점)에 들어가면 초록, 자동으로 잡아요' : '가만히 있으면 CPU가 알아서 이동, 키 누르면 직접 조작';
+  } else if (role.pitcher && s.mkp && pitchPhase) { title = '마구 투구'; // [makyu] 던진 뒤: 수비 조작 안내(WASD) 안 띄움 — 수비는 CPU
   } else if (role.pos && pitchPhase) {
     title = POS_KO[role.pos] || '수비';
     keysL = role.pos === 'C' ? [] : [['WASD', '수비 위치 이동'], ['드래그', '시점 회전'], ['V', '시점']];
