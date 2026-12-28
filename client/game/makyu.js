@@ -62,7 +62,7 @@ export function createMakyuDraw({ camera }) {
     ray.setFromCamera(ndc, camera);
     plane.constant = -z;
     if (!ray.ray.intersectPlane(plane, hit)) return prev || [RELEASE[0], RELEASE[1], z];
-    return [Math.max(-4, Math.min(4, hit.x)), Math.max(0.03, Math.min(4, hit.y)), z];
+    return [Math.max(-6, Math.min(6, hit.x)), Math.max(0.03, Math.min(6, hit.y)), z];
   }
   function build(pts) {
     const n = pts.length, cum = [0];

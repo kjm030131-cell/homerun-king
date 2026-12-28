@@ -170,12 +170,13 @@ export function cleanPath(raw) {
   const out = [];
   for (let i = 0; i < MK_N; i++) {
     const f = i / (MK_N - 1) * (pts.length - 1), j = Math.min(pts.length - 2, Math.floor(f)), t = f - j, a = pts[j], b = pts[j + 1];
-    out.push([clamp(a[0] + (b[0] - a[0]) * t, -4, 4), clamp(a[1] + (b[1] - a[1]) * t, 0.03, 4), clamp(a[2] + (b[2] - a[2]) * t, 0, RELEASE[2])]);
+    out.push([clamp(a[0] + (b[0] - a[0]) * t, -6, 6), clamp(a[1] + (b[1] - a[1]) * t, 0.03, 6), clamp(a[2] + (b[2] - a[2]) * t, 0, RELEASE[2])]);
   }
   out[0][2] = RELEASE[2]; out[MK_N - 1][2] = 0;
   for (let i = 1; i < MK_N; i++) out[i][2] = Math.min(out[i - 1][2], out[i][2]);
+  // 처음 15%만 릴리스 쪽으로 붙임 (예전 35%: 크게 그린 출발 궤적이 뭉개졌음)
   const ox = RELEASE[0] - out[0][0], oy = RELEASE[1] - out[0][1];
-  for (let i = 0; i < MK_N; i++) { const w = Math.max(0, 1 - i / (MK_N * 0.35)) ** 2; out[i][0] = r2(out[i][0] + ox * w); out[i][1] = r2(out[i][1] + oy * w); out[i][2] = r2(out[i][2]); }
+  for (let i = 0; i < MK_N; i++) { const w = Math.max(0, 1 - i / (MK_N * 0.15)) ** 2; out[i][0] = r2(out[i][0] + ox * w); out[i][1] = r2(out[i][1] + oy * w); out[i][2] = r2(out[i][2]); }
   return out;
 }
 // CPU 타자 예측: 비행 sr 지점까지 본 위치·속도·가속도로 홈 도착 [x, y, 시각 오차(초, + = 늦게 올 줄 앎)]
@@ -580,7 +581,7 @@ export class Game {
   teamCount(team, except) { let n = 0; for (const p of this.players.values()) if (p.team === team && p.id !== except) n++; return n; }
   isLive(id) { const p = id && this.players.get(id); return !!(p && p.conn); }
   // [motion] 수비 조작하는 사람인지 — 모션 모드(autoD)인 사람은 수비·송구를 CPU가 대신 (투구·타격만 직접)
-  isHum(id) { const p = id && this.players.get(id); return !!(p && p.conn && !p.autoD && !this.set.mo); } // 모션 플레이 방은 모두 수비 자동
+  isHum(id) { const p = id && this.players.get(id); return !!(p && p.conn && !p.autoD && !this.set.mo && !this.set.mkp); } // 모션 플레이·[makyu] 마구 대결 방은 모두 수비 자동
   lobbyState() {
     return {
       t: 'lobby', host: this.hostId, phase: this.phase, set: this.set, locked: !!this.password,
@@ -921,7 +922,7 @@ export class Game {
     const tf = this.fielders[target];
     if (tf.ctrl && this.isHum(tf.ctrl)) return;
     // 공을 던진 사람이 받는 사람으로 따라감, 아니면 가장 오래 안 움직인 팀원
-    const hs = this.set.mo ? [] : this.humans(this.fieldTeam).filter((h) => h.conn && !h.autoD).map((h) => h.id);
+    const hs = this.set.mo || this.set.mkp ? [] : this.humans(this.fieldTeam).filter((h) => h.conn && !h.autoD).map((h) => h.id);
     if (!hs.length) return;
     let pick = null;
     if (b.state === 'thrown' && b.thrower >= 0) { const tc = this.fielders[b.thrower].ctrl; if (tc && hs.includes(tc)) pick = tc; }

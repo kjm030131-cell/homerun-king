@@ -611,7 +611,7 @@ function getRole() {
   if (r.fi >= 0) { r.pos = S.fl[r.fi][0]; r.pitcher = r.pos === 'P'; }
   r.holding = r.fi >= 0 && !!S.b && S.b[6] === r.fi;
   // [motion] 모션 모드: 수비는 CPU → 투구 단계의 투수 말고는 수비 조작 없음(카메라도 중계 화면)
-  if (r.fi >= 0 && S.mo && !(r.pitcher && S.ph !== 'live')) { r.fi = -1; r.pos = null; r.pitcher = false; r.holding = false; }
+  if (r.fi >= 0 && (S.mo || S.mkp) && !(r.pitcher && S.ph !== 'live')) { r.fi = -1; r.pos = null; r.pitcher = false; r.holding = false; }
   return r;
 }
 
